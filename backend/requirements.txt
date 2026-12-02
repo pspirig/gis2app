@@ -9,3 +9,4 @@ networkx
 osmnx
 leuvenmapmatching
 rtree
+scipy
