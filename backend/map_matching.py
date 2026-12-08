@@ -30,6 +30,7 @@ from leuvenmapmatching.map.inmem import InMemMap
 from leuvenmapmatching.matcher.distance import DistanceMatcher
 from shapely import wkt
 from shapely.geometry import LineString, MultiLineString, Point
+from concurrent.futures import ThreadPoolExecutor
 
 import db
 
@@ -107,22 +108,41 @@ def get_city_graph():
     return _city_graph
 
 
+# Für Wege ausserhalb von Zürich wird ein Netzausschnitt von OSM geladen.
+# Ist Overpass überlastet, wartet osmnx sonst endlos -> Zeitlimit.
+_osm_pool = ThreadPoolExecutor(max_workers=1)
+OSM_TIMEOUT = 90  # Sekunden
+
+
 def graph_around(geom_metric):
     """Ausschnitt des Fussnetzes rund um eine Geometrie (EPSG:2056).
-    Liegt der Weg nicht ganz in Zürich, wird der Ausschnitt direkt von OSM geladen."""
+    Liegt der Weg nicht ganz in Zürich, wird der Ausschnitt von OSM geladen.
+    Klappt das nicht innerhalb von OSM_TIMEOUT, wird nur das Zürcher Netz verwendet."""
     G = get_city_graph()
     minx, miny, maxx, maxy = geom_metric.buffer(GRAPH_BUFFER).bounds
     cminx, cminy, cmaxx, cmaxy = _city_bounds
 
-    if minx >= cminx and miny >= cminy and maxx <= cmaxx and maxy <= cmaxy:
+    def city_subgraph():
         nodes = [n for n, d in G.nodes(data=True)
                  if minx <= d["x"] <= maxx and miny <= d["y"] <= maxy]
         return G.subgraph(nodes).copy()
 
+    if minx >= cminx and miny >= cminy and maxx <= cmaxx and maxy <= cmaxy:
+        return city_subgraph()
+
     area = gpd.GeoSeries([geom_metric.buffer(GRAPH_BUFFER)], crs=CRS_METRIC).to_crs(CRS_WGS84).iloc[0]
-    G_local = ox.graph_from_polygon(area, network_type="walk",
-                                    custom_filter=WALK_FILTER, simplify=False)
-    return ox.project_graph(G_local, to_crs=CRS_METRIC)
+
+    def download():
+        G_local = ox.graph_from_polygon(area, network_type="walk",
+                                        custom_filter=WALK_FILTER, simplify=False)
+        return ox.project_graph(G_local, to_crs=CRS_METRIC)
+
+    try:
+        return _osm_pool.submit(download).result(timeout=OSM_TIMEOUT)
+    except Exception as e:
+        print(f"[graph_around] OSM-Download nicht möglich ({type(e).__name__}), "
+              f"verwende nur das Zürcher Netz", flush=True)
+        return city_subgraph()
 
 
 def build_inmem_map(G):
