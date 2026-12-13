@@ -1,0 +1,17 @@
+kennzahl,wert
+berechnet_am,2026-12-13 11:24
+buffer_m,25
+betriebsarten,alle
+anzahl_wege,34
+mittelwert_actual_pro_km,29.808
+median_actual_pro_km,15.568
+mittelwert_shortest_pro_km,30.78
+median_shortest_pro_km,18.671
+mittelwert_diff_pro_km,-0.971
+median_diff_pro_km,0.0
+anteil_wege_diff_positiv,0.265
+anteil_wege_diff_null,0.353
+anteil_wege_diff_negativ,0.382
+wilcoxon_statistik,113.0
+wilcoxon_p_wert,0.661178771669188
+bemerkung,
