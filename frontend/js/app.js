@@ -1,61 +1,148 @@
+// =====================================================================
+// app.js – Logic of the Safe Steps app (map, reports, track recording)
+//
+// Controls everything the user sees and does: map with location, reports
+// of unsafe places, recording of the way home, welcome screen and the
+// «Anzeigeoptionen» (display options) panel. Data is saved via wfs.js
+// (GeoServer); after «Stop» the Flask backend is triggered (config.js).
+// Loaded as the last file (see index.html), entry point: onload().
+//
+// Sections and functions:
+//   Settings and state          appState, constants, flag icons
+//   App start                   onload()
+//   Location                    geoSuccess, geoError, drawMarkers,
+//                               goToMyLocation, LocateControl
+//   Data from the database      loadReportsFromDB, loadPastTracks
+//   Reports                     initNewReport, openModalForReport, closeModal,
+//                               saveModalReport, sendReportToDB, flushTrackReports
+//   Track recording             initTrackBar, startTracking, startTrackingUi,
+//                               attemptStopTracking, stopTracking, discardTracking,
+//                               addTrackPoint, noteGap, groupBySegment, drawTrack,
+//                               updateTimer, setTrackUi, showTrackHint, hideTrackHint,
+//                               requestWakeLock, releaseWakeLock
+//   Backup in the browser       saveTrack, clearSavedTrack, restoreTrack
+//   Backend (map matching)      backendEnabled, requestMapMatching,
+//                               routeFeedbackText, showRouteFeedback
+//   Welcome screen / profile    initOnboarding, openOnboarding, submitOnboarding,
+//                               updateUsernameDisplay, loadProfile, saveProfile
+//   Display options panel       initOptionsSheet, setSheetOpen, showLayer
+//   Dialog and toasts           showDialog, showToast
+// =====================================================================
+
+
+// ------- Settings and state -------
+
 let map;
+
+// Everything the app keeps track of while running
 let appState = {
-    markers: null,    
-    reports: null,    
-    track: null,      
-    pastTracks: null, // NEU: Ebene für vergangene Wege
+    // Layers on the map
+    markers: null,      // own location (dot, accuracy circle, heading)
+    reports: null,      // reports (red flags)
+    track: null,        // track that is currently being recorded
+    pastTracks: null,   // own past tracks
+
+    // Location
     latLng: null,
     radius: null,
     accuracy: null,
+    heading: null,
+    hasCentered: false,
 
-    // Wegaufzeichnung
+    // Track recording
     tracking: false,
-    trackPoints: [],  
-    trackGaps: [],    
-    currentSeg: 0,    
-    pendingGap: null, 
-    lastTick: null,   
-    hiddenAt: null,   
+    trackPoints: [],    // { lat, lng, time, seg }
+    trackGaps: [],      // interruptions of the recording { from, to }
+    currentSeg: 0,      // number of the current part
+    pendingGap: null,   // interruption that starts a new part at the next point
+    lastTick: null,
+    hiddenAt: null,     // time when the app went into the background
     trackStart: null,
     timerInterval: null,
     wakeLock: null,
 
-    // NEU: Auto-Stop Tracking
-    idleAnchor: null, 
+    // Automatic stop when staying at the same place for a long time
+    idleAnchor: null,
     autoStopWarned: false,
 
-    heading: null,
-    hasCentered: false,
+    // Profile from the welcome screen
     user: null,
 
-    // NEU: Pending Reports
+    // Reports placed on the map but not filled in yet (empty flag)
     pendingReports: {},
 
-    // Meldungen, die während einer Aufzeichnung gespeichert wurden.
-    // Sie gehen erst bei «Stop» an die DB, damit sie die track_id des Wegs bekommen.
+    // Reports saved during a recording.
+    // They are only sent to the DB at «Stop», so that they get the track_id of the track.
     trackReports: []
 };
 
-function drawMarkers() {
-    if (map && !map.hasLayer(appState.markers)) return;
-    if (map && appState.markers && appState.latLng && appState.radius) {
-        appState.markers.clearLayers();
-        let circle = L.circle(appState.latLng, { radius: appState.radius, stroke: false, fillColor: '#3b7ddd', fillOpacity: 0.15 });
-        appState.markers.addLayer(circle);
-        let dot = L.circleMarker(appState.latLng, { radius: 8, color: '#ffffff', weight: 3, fillColor: '#3b7ddd', fillOpacity: 1, className: 'location-dot' });
-        appState.markers.addLayer(dot);
+// Location query
+let geoOptions = { enableHighAccuracy: true, maximumAge: 15000, timeout: 12000 };
 
-        if (appState.heading !== null) {
-            let radius = appState.radius / 111320;
-            let startPointLat = appState.latLng.lat - radius * Math.cos(appState.heading);
-            let startPointLng = appState.latLng.lng - radius * Math.sin(appState.heading);
-            let endPointLat = appState.latLng.lat - radius * 3 * Math.cos(appState.heading);
-            let endPointLng = appState.latLng.lng - radius * 3 * Math.sin(appState.heading);
-            appState.markers.addLayer(L.polyline([[startPointLat, startPointLng], [endPointLat, endPointLng]], {color: '#3b7ddd'}));
-        }
-    }
+// Track recording
+const MIN_POINT_DISTANCE = 3;           // m: points closer together are skipped
+const MAX_ACCURACY = 50;                // m: less accurate GPS points are ignored
+const GAP_SECONDS = 30;                 // s: a longer pause = interruption (new part)
+const AUTOSTOP_DIST = 30;               // m: radius that counts as «same place»
+const AUTOSTOP_TIME = 30 * 60 * 1000;   // 30 minutes: then stop automatically
+const AUTOWARN_TIME = 25 * 60 * 1000;   // 25 minutes: then warn
+
+// Keys in the browser's localStorage
+const STORAGE_KEY = "safesteps_track";  // running recording
+const PROFILE_KEY = "safesteps_user";   // profile
+
+// Flag icons for reports: filled in / still empty («fill in later»)
+const flagIconFull = L.divIcon({ className: 'report-flag', html: '<i class="fa-solid fa-flag"></i>', iconSize: [24, 24], iconAnchor: [5, 22], popupAnchor: [6, -22] });
+const flagIconEmpty = L.divIcon({ className: 'report-flag-empty', html: '<i class="fa-regular fa-flag"></i>', iconSize: [24, 24], iconAnchor: [5, 22], popupAnchor: [6, -22] });
+
+// Timers for hiding messages automatically
+let trackHintTimeout = null;
+let toastTimeout = null;
+
+
+// ------- App start -------
+
+// Called when the page has loaded (<body onload="onload()">):
+// create map and layers, connect buttons, load data.
+function onload() {
+    if ("geolocation" in navigator) navigator.geolocation.watchPosition(geoSuccess, geoError, geoOptions);
+    if (window.DeviceOrientationEvent) window.addEventListener('deviceorientation', e => { appState.heading = e.alpha * (Math.PI / 180); drawMarkers(); });
+
+    map = L.map('map', { zoomControl: false }).setView([47.376750, 8.540721], 16);
+    map.addControl(new LocateControl());
+
+    L.control.zoom({ position: 'topright' }).addTo(map);
+    appState.markers = L.layerGroup();
+    appState.reports = L.layerGroup();
+    appState.track = L.layerGroup();
+    appState.pastTracks = L.layerGroup();
+
+    L.tileLayer('https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.pixelkarte-grau/default/current/3857/{z}/{x}/{y}.jpeg', { maxZoom: 19 }).addTo(map);
+
+    map.addLayer(appState.pastTracks);
+    map.addLayer(appState.track);
+    map.addLayer(appState.reports);
+    map.addLayer(appState.markers);
+
+    map.on("click", () => setSheetOpen(false));
+
+    // Window «Meldung erfassen» (new report)
+    $("#fillInBtn").on("click", initNewReport);
+    $("#closeModalBtn").on("click", closeModal); // closing does NOT discard the report (flag stays empty)
+    $("#fillInForm").on("submit", e => { e.preventDefault(); saveModalReport(); });
+
+    initOptionsSheet();
+    initTrackBar();
+    initOnboarding();
+    loadReportsFromDB();
+    loadPastTracks();
 }
 
+
+// ------- Location -------
+
+// New GPS location: redraw the dot, store it as a track point while recording,
+// centre the map on the location the first time.
 function geoSuccess(position) {
     appState.latLng = L.latLng(position.coords.latitude, position.coords.longitude);
     appState.accuracy = position.coords.accuracy;
@@ -73,48 +160,60 @@ function geoSuccess(position) {
     }
 }
 
+// Location not available: show an error message at the top of the map
 function geoError(error) {
     let texts = { 1: "Standortzugriff verweigert.", 2: "Standort momentan nicht verfügbar.", 3: "Standortabfrage dauert zu lange." };
     $("#error-messages").text(texts[error.code] || ("Standortfehler: " + error.message)).show();
 }
 
-let geoOptions = { enableHighAccuracy: true, maximumAge: 15000, timeout: 12000 };
+// Draws the own location: accuracy circle, blue dot and heading (if known)
+function drawMarkers() {
+    if (map && !map.hasLayer(appState.markers)) return;
+    if (map && appState.markers && appState.latLng && appState.radius) {
+        appState.markers.clearLayers();
+        let circle = L.circle(appState.latLng, { radius: appState.radius, stroke: false, fillColor: '#3b7ddd', fillOpacity: 0.15 });
+        appState.markers.addLayer(circle);
+        let dot = L.circleMarker(appState.latLng, { radius: 8, color: '#ffffff', weight: 3, fillColor: '#3b7ddd', fillOpacity: 1, className: 'location-dot' });
+        appState.markers.addLayer(dot);
 
-function onload() {
-    if ("geolocation" in navigator) navigator.geolocation.watchPosition(geoSuccess, geoError, geoOptions);
-    if (window.DeviceOrientationEvent) window.addEventListener('deviceorientation', e => { appState.heading = e.alpha * (Math.PI / 180); drawMarkers(); });
-
-    map = L.map('map', { zoomControl: false }).setView([47.376750, 8.540721], 16);
-    map.addControl(new LocateControl());
-
-    L.control.zoom({ position: 'topright' }).addTo(map);
-    appState.markers = L.layerGroup();
-    appState.reports = L.layerGroup();
-    appState.track = L.layerGroup();
-    appState.pastTracks = L.layerGroup(); // NEU
-
-    L.tileLayer('https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.pixelkarte-grau/default/current/3857/{z}/{x}/{y}.jpeg', { maxZoom: 19 }).addTo(map);
-    
-    map.addLayer(appState.pastTracks);
-    map.addLayer(appState.track);
-    map.addLayer(appState.reports);
-    map.addLayer(appState.markers);
-
-    map.on("click", () => setSheetOpen(false));
-
-    // ------- Fenster «Meldung erfassen» -------
-    $("#fillInBtn").on("click", initNewReport);
-    $("#closeModalBtn").on("click", closeModal); // Schliessen verwirft die Meldung NICHT (bleibt weiss)
-    $("#fillInForm").on("submit", e => { e.preventDefault(); saveModalReport(); });
-
-    initOptionsSheet();
-    initTrackBar();
-    initOnboarding();
-    loadReportsFromDB();
-    loadPastTracks();
+        if (appState.heading !== null) {
+            let radius = appState.radius / 111320;
+            let startPointLat = appState.latLng.lat - radius * Math.cos(appState.heading);
+            let startPointLng = appState.latLng.lng - radius * Math.sin(appState.heading);
+            let endPointLat = appState.latLng.lat - radius * 3 * Math.cos(appState.heading);
+            let endPointLng = appState.latLng.lng - radius * 3 * Math.sin(appState.heading);
+            appState.markers.addLayer(L.polyline([[startPointLat, startPointLng], [endPointLat, endPointLng]], { color: '#3b7ddd' }));
+        }
+    }
 }
 
-// ------- Meldungen aller User aus der Datenbank anzeigen -------
+// Location button: move the map to the own location
+function goToMyLocation() {
+    if (appState.latLng) {
+        map.flyTo(appState.latLng, 17);
+    } else {
+        showToast("Dein Standort ist noch nicht bekannt.");
+    }
+}
+
+// Dark blue round location button at the top right (custom Leaflet control)
+const LocateControl = L.Control.extend({
+    options: { position: 'topright' },
+    onAdd: function () {
+        let btn = L.DomUtil.create('button', 'locate-btn');
+        btn.type = 'button';
+        btn.title = 'Zu meinem Standort';
+        btn.innerHTML = '<i class="fa-solid fa-location-arrow"></i>';
+        L.DomEvent.disableClickPropagation(btn);
+        L.DomEvent.on(btn, 'click', goToMyLocation);
+        return btn;
+    }
+});
+
+
+// ------- Show data from the database -------
+
+// Put the reports of all users on the map as red flags
 function loadReportsFromDB() {
     dbLoadReports()
         .then(function (reports) {
@@ -130,18 +229,8 @@ function loadReportsFromDB() {
             showToast("Meldungen konnten nicht geladen werden.");
         });
 }
-let trackHintTimeout = null;
-function showTrackHint(ms = 10000) {
-    $("#trackHint").removeClass("hidden");
-    clearTimeout(trackHintTimeout);
-    trackHintTimeout = setTimeout(hideTrackHint, ms);
-}
 
-function hideTrackHint() {
-    clearTimeout(trackHintTimeout);
-    $("#trackHint").addClass("hidden");
-}
-// ------- Eigene vergangene Wege anzeigen -------
+// Show the own past tracks (same user_id) as grey lines
 function loadPastTracks() {
     appState.pastTracks.clearLayers();
     if (!appState.user || appState.user.user_id === null) return;
@@ -160,69 +249,67 @@ function loadPastTracks() {
 }
 
 
+// ------- Reports -------
 
-
-
-
-
-// ------- NEU: Später erfassen (leere Flagge) -------
-const flagIconFull = L.divIcon({ className: 'report-flag', html: '<i class="fa-solid fa-flag"></i>', iconSize: [24,24], iconAnchor: [5,22], popupAnchor: [6,-22] });
-const flagIconEmpty = L.divIcon({ className: 'report-flag-empty', html: '<i class="fa-regular fa-flag"></i>', iconSize: [24,24], iconAnchor: [5,22], popupAnchor: [6,-22] });
-
+// Flag button: immediately create a report at the current location (empty flag)
+// and open the «Meldung erfassen» window
 function initNewReport() {
     if (!appState.latLng) return showDialog({ title: "Standort fehlt", text: "Dein Standort ist noch nicht bekannt." });
-    
+
     setSheetOpen(false);
-    
-    // Leere Meldung sofort anlegen
+
+    // Create an empty report immediately
     let rId = Date.now().toString();
     appState.pendingReports[rId] = {
         id: rId, lat: appState.latLng.lat, lng: appState.latLng.lng, time: new Date().toISOString(),
         isFilled: false, marker: null
     };
 
-   // Leeren Marker zeichnen
+    // Draw an empty marker
     let marker = L.marker([appState.latLng.lat, appState.latLng.lng], { icon: flagIconEmpty }).addTo(appState.reports);
     appState.pendingReports[rId].marker = marker;
-    
-    // Marker-Klick öffnet Modal wieder
+
+    // Clicking the marker opens the window again
     marker.on('click', () => openModalForReport(rId));
 
     openModalForReport(rId);
 }
 
+// Opens the «Meldung erfassen» window for a specific (still empty) report
 function openModalForReport(rId) {
     let rep = appState.pendingReports[rId];
     if (!rep) return;
-    
+
     $("#fillInForm").trigger("reset");
     $("#fillInForm").data("report-id", rId);
     $("#poiModal").removeClass("hidden");
 }
 
+// Close the window without saving: the report stays on the map as an empty flag
 function closeModal() {
     $("#poiModal").addClass("hidden");
     showToast("Meldung auf der Karte gemerkt. Du kannst sie später ausfüllen.");
 }
 
+// «Speichern» (save) in the window: take the category, fill the flag, save the report
 function saveModalReport() {
     let rId = $("#fillInForm").data("report-id");
     let rep = appState.pendingReports[rId];
     if (!rep) return;
 
-    // Nur eine Kategorie wählbar (Radio-Buttons); nicht zwingend
+    // Only one category can be selected (radio buttons); optional
     let category = $("input[name='category']:checked").val() || null;
 
     rep.category = category;
     rep.isFilled = true;
 
-    // Marker voll machen und Popup binden
+    // Make the marker filled and bind a popup
     rep.marker.setIcon(flagIconFull);
-    rep.marker.off('click'); 
-    
+    rep.marker.off('click');
+
     rep.marker.bindPopup("<b>" + escapeXml(category || "Ohne Kategorie") + "</b>");
 
-    // In DB schreiben
+    // Write to the DB
     sendReportToDB(rep);
 
     delete appState.pendingReports[rId];
@@ -230,9 +317,9 @@ function saveModalReport() {
     showToast("Meldung vollständig erfasst!");
 }
 
-// Meldung in die DB schreiben (wfs.js).
-// Läuft gerade eine Aufzeichnung, wird die Meldung nur gesammelt und erst bei «Stop»
-// gespeichert – erst dann kennen wir die track_id des Wegs.
+// Write a report to the DB (wfs.js).
+// If a recording is running, the report is only collected and saved at «Stop»
+// – only then do we know the track_id of the track.
 function sendReportToDB(report) {
     let finalReport = {
         userId: appState.user ? appState.user.user_id : null,
@@ -244,14 +331,14 @@ function sendReportToDB(report) {
 
     if (appState.tracking) {
         appState.trackReports.push(finalReport);
-        saveTrack(); // auch im Browser sichern, falls die App geschlossen wird
+        saveTrack(); // also back it up in the browser in case the app is closed
         return;
     }
     dbInsertReport(finalReport).catch(e => console.error(e));
 }
 
-// Speichert alle gesammelten Meldungen mit der track_id des Wegs.
-// trackId = null, wenn es keinen gespeicherten Weg gibt (verworfen, zu kurz, Fehler).
+// Saves all collected reports with the track_id of the track.
+// trackId = null if there is no saved track (discarded, too short, error).
 function flushTrackReports(trackId) {
     appState.trackReports.forEach(r => {
         r.trackId = trackId;
@@ -260,54 +347,11 @@ function flushTrackReports(trackId) {
     appState.trackReports = [];
 }
 
-function backendEnabled() {
-    return typeof BACKEND_CONFIG !== "undefined" && BACKEND_CONFIG.enabled;
-}
 
-// Map Matching im Backend anstossen (config.js → BACKEND_CONFIG).
-// Das Backend matcht den Weg auf das OSM-Fussnetz, berechnet den kürzesten Weg
-// und die Circuity Ratio und speichert alles in der Datenbank.
-// Gibt ein Promise zurück: die Antwort des Backends, oder null bei einem Fehler.
-function requestMapMatching(trackId) {
-    if (!backendEnabled()) return Promise.resolve(null);
-    return new Promise(resolve => {
-        $.ajax({ url: BACKEND_CONFIG.url + "/map_match/" + trackId, method: "POST", timeout: 180000 })
-            .done(res => { console.log("Map Matching:", res); resolve(res); })
-            .fail(xhr => {
-                console.warn("Map Matching fehlgeschlagen (HTTP-Status " + xhr.status + "):", xhr.responseJSON || "");
-                resolve({ status: "error", httpStatus: xhr.status });
-            });
-    });
-}
+// ------- Track recording -------
 
-// Text für die Rückmeldung an die Nutzerin / den Nutzer
-function routeFeedbackText(res) {
-    // 422 = Weg liess sich nicht aufs Netz matchen (zu kurz, zu wenige oder ungenaue GPS-Punkte)
-    if (res && res.httpStatus === 422) return "Dein Weg war zu kurz oder das GPS zu ungenau, um den Umweg zu berechnen.";
-    if (!res || res.status !== "ok") return "Der Umweg konnte leider nicht berechnet werden.";
-    if (res.circuity_ratio === undefined) return "Kein Umweg berechnet (z. B. weil Start und Ziel am selben Ort liegen).";
-    let walked = Math.round(res.matched_length_m), shortest = Math.round(res.shortest_length_m);
-    if (res.detour_percent < 5) return "Du bist fast den kürzesten Weg gegangen (" + walked + " m, kürzester Weg " + shortest + " m).";
-    return "Der kürzeste Weg wäre " + (walked - shortest) + " m kürzer gewesen (" + shortest + " m statt " + walked + " m, " + Math.round(res.detour_percent) + " % Umweg).";
-}
-
-// Zeigt das Ergebnis im Fenster «Weg beendet», falls es noch offen ist, sonst als Hinweis unten.
-function showRouteFeedback(res, summary) {
-    let text = routeFeedbackText(res);
-    let dialogOpen = !$("#dialog").hasClass("hidden") && $("#dialogTitle").text() === "Weg beendet";
-    if (dialogOpen) $("#dialogText").text(summary + "\n\n" + text);
-    else showToast(text, 8000);
-}
-
-// ------- Weg aufzeichnen -------
-const MIN_POINT_DISTANCE = 3;
-const MAX_ACCURACY = 50;
-const GAP_SECONDS = 30;
-const STORAGE_KEY = "safesteps_track";
-const AUTOSTOP_DIST = 30; // Meter Radius
-const AUTOSTOP_TIME = 30 * 60 * 1000; // 30 Minuten
-const AUTOWARN_TIME = 25 * 60 * 1000; // 25 Minuten
-
+// Connect the buttons of the bar, detect interruptions (app in the background),
+// restore an interrupted recording
 function initTrackBar() {
     $("#trackBtn").on("click", () => appState.tracking ? attemptStopTracking() : startTracking());
     $("#discardBtn").on("click", discardTracking);
@@ -316,45 +360,66 @@ function initTrackBar() {
         if (!appState.tracking) return;
         if (document.visibilityState === "hidden") appState.hiddenAt = Date.now();
         else {
-            if (appState.hiddenAt) { noteGap(appState.hiddenAt, Date.now()); appState.hiddenAt = null; }
+            if (appState.hiddenAt) {
+                noteGap(appState.hiddenAt, Date.now());
+                appState.hiddenAt = null;
+            }
             requestWakeLock();
         }
     });
-    window.addEventListener("beforeunload", e => { if (appState.tracking) { saveTrack(); e.preventDefault(); e.returnValue = ""; } });
+    window.addEventListener("beforeunload", e => {
+        if (appState.tracking) {
+            saveTrack();
+            e.preventDefault();
+            e.returnValue = "";
+        }
+    });
     restoreTrack();
 }
 
+// «Los» (go): start a new recording
 function startTracking() {
-    appState.tracking = true; appState.trackPoints = []; appState.trackGaps = [];
-    appState.currentSeg = 0; appState.pendingGap = null; appState.hiddenAt = null;
-    appState.trackStart = Date.now(); appState.idleAnchor = null; appState.autoStopWarned = false;
+    appState.tracking = true;
+    appState.trackPoints = [];
+    appState.trackGaps = [];
+    appState.currentSeg = 0;
+    appState.pendingGap = null;
+    appState.hiddenAt = null;
+    appState.trackStart = Date.now();
+    appState.idleAnchor = null;
+    appState.autoStopWarned = false;
     appState.trackReports = [];
 
     if (appState.latLng) addTrackPoint(appState.latLng, appState.accuracy, Date.now());
-    drawTrack(); saveTrack(); startTrackingUi();
+    drawTrack();
+    saveTrack();
+    startTrackingUi();
 }
 
+// Start the timer and switch the interface to «recording running»
 function startTrackingUi() {
     appState.lastTick = Date.now();
     updateTimer();
     clearInterval(appState.timerInterval);
     appState.timerInterval = setInterval(updateTimer, 1000);
-    setSheetOpen(false); setTrackUi(true); requestWakeLock();
-    showTrackHint(); // ← hat gefehlt
+    setSheetOpen(false);
+    setTrackUi(true);
+    requestWakeLock();
+    showTrackHint();
 }
 
-// NEU: Check Pending Reports before stopping
+// «Stop»: if there are still empty reports, ask first and save them without a category
 async function attemptStopTracking() {
     let pendingCount = Object.keys(appState.pendingReports).length;
     if (pendingCount > 0) {
-        let ok = await showDialog({ 
-            title: "Meldungen offen", 
+        let ok = await showDialog({
+            title: "Meldungen offen",
             text: `Du hast noch ${pendingCount} unbearbeitete Meldung(en). Möchtest du den Weg trotzdem abschliessen? (Die leeren Orte werden gespeichert)`,
             ok: "Abschliessen", cancel: "Weiter aufzeichnen"
         });
         if (!ok) return;
-        
-        // Speichere leere Meldungen ab
+
+        // Save the empty reports
         for (let rId in appState.pendingReports) {
             let r = appState.pendingReports[rId];
             r.marker.setIcon(flagIconFull);
@@ -366,16 +431,22 @@ async function attemptStopTracking() {
     stopTracking();
 }
 
+// End the recording: compute the distance, save the track, save the reports with
+// track_id, trigger map matching in the backend and show the result
 function stopTracking() {
-    appState.tracking = false; clearInterval(appState.timerInterval); releaseWakeLock();
-    setTrackUi(false); clearSavedTrack();
+    appState.tracking = false;
+    clearInterval(appState.timerInterval);
+    releaseWakeLock();
+    setTrackUi(false);
+    clearSavedTrack();
 
     let points = appState.trackPoints;
     if (points.length < 2) {
-        flushTrackReports(null); // Meldungen trotzdem speichern, nur ohne Weg
+        flushTrackReports(null); // still save the reports, just without a track
         return showDialog({ title: "Kein Weg", text: "Es wurden zu wenige Punkte aufgezeichnet." });
     }
 
+    // Measure the distance only within the parts (gaps do not count)
     let distance = 0;
     for (let i = 1; i < points.length; i++) {
         if (points[i].seg === points[i - 1].seg) distance += map.distance([points[i - 1].lat, points[i - 1].lng], [points[i].lat, points[i].lng]);
@@ -390,78 +461,102 @@ function stopTracking() {
         endTime: new Date().toISOString(), lengthM: Math.round(distance), segments: groupBySegment(points)
     })
         .then(r => {
-            flushTrackReports(r.id);                         // Weg gespeichert → Meldungen mit seiner ID
+            flushTrackReports(r.id);                         // track saved → reports with its ID
             if (r.id !== null) requestMapMatching(r.id).then(res => { if (backendEnabled()) showRouteFeedback(res, summary); });
             else if (backendEnabled()) showRouteFeedback(null, summary);
-            loadPastTracks();                                // neuen Weg gleich bei den vergangenen anzeigen
+            loadPastTracks();                                // show the new track right away among the past ones
         })
         .catch(e => {
-            console.error(e); flushTrackReports(null);       // Fehler → Meldungen ohne Weg
+            console.error(e);
+            flushTrackReports(null);                         // error → reports without a track
             if (backendEnabled()) showRouteFeedback(null, summary);
         });
 }
 
-// NEU: Weg verwerfen
+// Trash button: discard the recording (reports are still saved, without a track)
 async function discardTracking() {
     let ok = await showDialog({ title: "Aufzeichnung verwerfen?", text: "Dieser Weg wird gelöscht und nicht gespeichert. Deine Meldungen bleiben erhalten.", ok: "Verwerfen", cancel: "Abbrechen" });
     if (!ok) return;
 
-    flushTrackReports(null); // Meldungen ohne Weg speichern
+    flushTrackReports(null); // save the reports without a track
 
-    appState.tracking = false; clearInterval(appState.timerInterval); releaseWakeLock();
-    setTrackUi(false); clearSavedTrack(); appState.track.clearLayers();
+    appState.tracking = false;
+    clearInterval(appState.timerInterval);
+    releaseWakeLock();
+    setTrackUi(false);
+    clearSavedTrack();
+    appState.track.clearLayers();
     $("#timer").text("00:00:00");
     showToast("Weg verworfen.");
 }
 
-function groupBySegment(points) {
-    let segments = [];
-    points.forEach(p => { if (!segments[p.seg]) segments[p.seg] = []; segments[p.seg].push({ lat: p.lat, lng: p.lng }); });
-    return segments.filter(Boolean);
-}
-
-function noteGap(from, to) {
-    if (to - from < GAP_SECONDS * 1000) return;
-    if (appState.pendingGap) { appState.pendingGap.from = Math.min(appState.pendingGap.from, from); appState.pendingGap.to = Math.max(appState.pendingGap.to, to); } 
-    else { appState.pendingGap = { from: from, to: to }; showToast("Aufzeichnung war unterbrochen.", 5000); }
-}
-
+// New GPS point during the recording: skip inaccurate and too close points,
+// start a new part after an interruption, update the auto-stop anchor
 function addTrackPoint(latLng, accuracy, time) {
     if (accuracy > MAX_ACCURACY) return;
     let points = appState.trackPoints;
 
-    // NEU: Auto-Stop Logik (Anker aktualisieren)
+    // Auto-stop: reset the anchor as soon as the user has moved more than AUTOSTOP_DIST
     if (!appState.idleAnchor || map.distance([appState.idleAnchor.lat, appState.idleAnchor.lng], latLng) > AUTOSTOP_DIST) {
         appState.idleAnchor = { lat: latLng.lat, lng: latLng.lng, time: Date.now() };
-        appState.autoStopWarned = false; // Reset Warnung
+        appState.autoStopWarned = false; // reset the warning
     }
 
     if (appState.pendingGap) {
-        if (points.length > 0) { appState.currentSeg++; appState.trackGaps.push(appState.pendingGap); }
+        if (points.length > 0) {
+            appState.currentSeg++;
+            appState.trackGaps.push(appState.pendingGap);
+        }
         appState.pendingGap = null;
     } else if (points.length > 0) {
         if (map.distance([points[points.length - 1].lat, points[points.length - 1].lng], latLng) < MIN_POINT_DISTANCE) return;
     }
 
     points.push({ lat: latLng.lat, lng: latLng.lng, time: time, seg: appState.currentSeg });
-    drawTrack(); saveTrack();
+    drawTrack();
+    saveTrack();
 }
 
+// Remembers an interruption (longer than GAP_SECONDS) between from and to.
+// The next point then starts a new part.
+function noteGap(from, to) {
+    if (to - from < GAP_SECONDS * 1000) return;
+    if (appState.pendingGap) {
+        appState.pendingGap.from = Math.min(appState.pendingGap.from, from);
+        appState.pendingGap.to = Math.max(appState.pendingGap.to, to);
+    } else {
+        appState.pendingGap = { from: from, to: to };
+        showToast("Aufzeichnung war unterbrochen.", 5000);
+    }
+}
+
+// Group points by part: list of parts, each = list of {lat, lng}
+function groupBySegment(points) {
+    let segments = [];
+    points.forEach(p => {
+        if (!segments[p.seg]) segments[p.seg] = [];
+        segments[p.seg].push({ lat: p.lat, lng: p.lng });
+    });
+    return segments.filter(Boolean);
+}
+
+// Draws the running track: parts in blue, gaps between them dashed grey
 function drawTrack() {
     appState.track.clearLayers();
     let segments = groupBySegment(appState.trackPoints);
     segments.forEach((seg, i) => {
-        if (i > 0) L.polyline([segments[i-1][segments[i-1].length - 1], seg[0]], { color: '#8a93a8', weight: 3, dashArray: '4 8' }).addTo(appState.track);
+        if (i > 0) L.polyline([segments[i - 1][segments[i - 1].length - 1], seg[0]], { color: '#8a93a8', weight: 3, dashArray: '4 8' }).addTo(appState.track);
         L.polyline(seg, { color: '#3b7ddd', weight: 5, opacity: 0.9 }).addTo(appState.track);
     });
 }
 
+// Runs every second: show the timer, detect interruptions, check auto-stop
 function updateTimer() {
     let now = Date.now();
     if (appState.lastTick) noteGap(appState.lastTick, now);
     appState.lastTick = now;
 
-    // NEU: Auto-Stop Überprüfung
+    // Auto-stop: warn after 25 min at the same place, stop after 30 min
     if (appState.idleAnchor) {
         let idleTime = now - appState.idleAnchor.time;
         if (idleTime >= AUTOSTOP_TIME) {
@@ -479,66 +574,161 @@ function updateTimer() {
     $("#timer").text([Math.floor(seconds / 3600), Math.floor((seconds % 3600) / 60), seconds % 60].map(n => String(n).padStart(2, "0")).join(":"));
 }
 
+// Switches the bar between «Weg starten» (start) and «Weg beenden» (end)
 function setTrackUi(active) {
     $("#trackBar").toggleClass("active", active);
     $("#trackLabel").text(active ? "Weg beenden:" : "Weg starten:");
     $("#trackBtn").text(active ? "Stop" : "Los");
     $("#timer").toggleClass("hidden", !active);
-    $("#discardBtn").toggleClass("hidden", !active); // Mülleimer anzeigen/verstecken
-    if (!active) hideTrackHint(); // ← hat gefehlt
+    $("#discardBtn").toggleClass("hidden", !active); // trash button only during the recording
+    if (!active) hideTrackHint();
 }
-// Storage Functions
-function saveTrack() { try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ trackStart: appState.trackStart, points: appState.trackPoints, gaps: appState.trackGaps, currentSeg: appState.currentSeg, reports: appState.trackReports, savedAt: Date.now() })); } catch (err) {} }
-function clearSavedTrack() { try { localStorage.removeItem(STORAGE_KEY); } catch (err) {} }
+
+// Show the hint «Bitte App & Bildschirm anlassen» (keep app and screen on) for ms milliseconds
+function showTrackHint(ms = 10000) {
+    $("#trackHint").removeClass("hidden");
+    clearTimeout(trackHintTimeout);
+    trackHintTimeout = setTimeout(hideTrackHint, ms);
+}
+
+// Hide the hint «Bitte App & Bildschirm anlassen»
+function hideTrackHint() {
+    clearTimeout(trackHintTimeout);
+    $("#trackHint").addClass("hidden");
+}
+
+// Prevents the screen from turning off during the recording (if the browser supports it)
+async function requestWakeLock() {
+    if ("wakeLock" in navigator) {
+        try {
+            appState.wakeLock = await navigator.wakeLock.request("screen");
+        } catch (e) {}
+    }
+}
+
+// The screen may turn off again
+function releaseWakeLock() {
+    if (appState.wakeLock) {
+        appState.wakeLock.release();
+        appState.wakeLock = null;
+    }
+}
+
+
+// ------- Backup in the browser (in case the app is closed) -------
+
+// Back up the running recording incl. collected reports in localStorage
+function saveTrack() {
+    try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({
+            trackStart: appState.trackStart,
+            points: appState.trackPoints,
+            gaps: appState.trackGaps,
+            currentSeg: appState.currentSeg,
+            reports: appState.trackReports,
+            savedAt: Date.now()
+        }));
+    } catch (err) {}
+}
+
+// Delete the backed-up recording
+function clearSavedTrack() {
+    try {
+        localStorage.removeItem(STORAGE_KEY);
+    } catch (err) {}
+}
+
+// On start: if there is an interrupted recording, ask whether it should be
+// continued or discarded
 async function restoreTrack() {
-    let saved; try { saved = JSON.parse(localStorage.getItem(STORAGE_KEY)); } catch (err) { return; }
+    let saved;
+    try {
+        saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
+    } catch (err) {
+        return;
+    }
     if (!saved || !saved.trackStart) return;
     appState.trackReports = saved.reports || [];
     if (!(await showDialog({ title: "Weg fortsetzen?", text: "Es gibt eine unterbrochene Aufzeichnung.", ok: "Fortsetzen", cancel: "Verwerfen" }))) {
-        flushTrackReports(null); // Meldungen ohne Weg speichern
+        flushTrackReports(null); // save the reports without a track
         return clearSavedTrack();
     }
 
-    appState.tracking = true; appState.trackStart = saved.trackStart; appState.trackPoints = saved.points || [];
-    appState.trackGaps = saved.gaps || []; appState.currentSeg = saved.currentSeg || 0;
+    appState.tracking = true;
+    appState.trackStart = saved.trackStart;
+    appState.trackPoints = saved.points || [];
+    appState.trackGaps = saved.gaps || [];
+    appState.currentSeg = saved.currentSeg || 0;
     noteGap((appState.trackPoints.length > 0 ? appState.trackPoints[appState.trackPoints.length - 1].time : saved.savedAt), Date.now());
-    drawTrack(); startTrackingUi();
+    drawTrack();
+    startTrackingUi();
 }
 
-function showDialog(options) {
+
+// ------- Backend: map matching and feedback on the detour -------
+
+// Is the Flask backend switched on in config.js?
+function backendEnabled() {
+    return typeof BACKEND_CONFIG !== "undefined" && BACKEND_CONFIG.enabled;
+}
+
+// Trigger map matching in the backend (config.js → BACKEND_CONFIG).
+// The backend matches the track to the OSM footpath network, computes the shortest path
+// and the circuity ratio and stores everything in the database.
+// Returns a Promise: the backend's response, or null if the backend is switched off.
+function requestMapMatching(trackId) {
+    if (!backendEnabled()) return Promise.resolve(null);
     return new Promise(resolve => {
-        $("#dialogTitle").text(options.title || ""); $("#dialogText").text(options.text || ""); $("#dialogOk").text(options.ok || "OK");
-        if (options.cancel) $("#dialogCancel").text(options.cancel).show(); else $("#dialogCancel").hide();
-        $("#dialog").removeClass("hidden"); $("#dialogOk").trigger("focus");
-        let close = res => { $("#dialog").addClass("hidden"); $("#dialogOk, #dialogCancel").off("click"); resolve(res); };
-        $("#dialogOk").on("click", () => close(true)); $("#dialogCancel").on("click", () => close(false));
+        $.ajax({ url: BACKEND_CONFIG.url + "/map_match/" + trackId, method: "POST", timeout: 180000 })
+            .done(res => {
+                console.log("Map Matching:", res);
+                resolve(res);
+            })
+            .fail(xhr => {
+                console.warn("Map Matching fehlgeschlagen (HTTP-Status " + xhr.status + "):", xhr.responseJSON || "");
+                resolve({ status: "error", httpStatus: xhr.status });
+            });
     });
 }
 
-let toastTimeout = null;
-function showToast(text, ms) {
-    $("#toast").text(text).addClass("visible"); clearTimeout(toastTimeout);
-    toastTimeout = setTimeout(() => $("#toast").removeClass("visible"), ms || 4000);
+// Text of the feedback for the user
+function routeFeedbackText(res) {
+    // 422 = track could not be matched to the network (too short, too few or inaccurate GPS points)
+    if (res && res.httpStatus === 422) return "Dein Weg war zu kurz oder das GPS zu ungenau, um den Umweg zu berechnen.";
+    if (!res || res.status !== "ok") return "Der Umweg konnte leider nicht berechnet werden.";
+    if (res.circuity_ratio === undefined) return "Kein Umweg berechnet (z. B. weil Start und Ziel am selben Ort liegen).";
+    let walked = Math.round(res.matched_length_m), shortest = Math.round(res.shortest_length_m);
+    if (res.detour_percent < 5) return "Du bist fast den kürzesten Weg gegangen (" + walked + " m, kürzester Weg " + shortest + " m).";
+    return "Der kürzeste Weg wäre " + (walked - shortest) + " m kürzer gewesen (" + shortest + " m statt " + walked + " m, " + Math.round(res.detour_percent) + " % Umweg).";
 }
 
-async function requestWakeLock() { if ("wakeLock" in navigator) try { appState.wakeLock = await navigator.wakeLock.request("screen"); } catch (e) {} }
-function releaseWakeLock() { if (appState.wakeLock) { appState.wakeLock.release(); appState.wakeLock = null; } }
+// Shows the result in the «Weg beendet» window if it is still open, otherwise as a toast at the bottom.
+function showRouteFeedback(res, summary) {
+    let text = routeFeedbackText(res);
+    let dialogOpen = !$("#dialog").hasClass("hidden") && $("#dialogTitle").text() === "Weg beendet";
+    if (dialogOpen) $("#dialogText").text(summary + "\n\n" + text);
+    else showToast(text, 8000);
+}
 
-// ------- Onboarding / Profil -------
-const PROFILE_KEY = "safesteps_user";
 
+// ------- Welcome screen / profile -------
+
+// Connect buttons, load the profile from the browser; without a profile show the welcome screen
 function initOnboarding() {
     $("#onboardingForm").on("submit", e => { e.preventDefault(); submitOnboarding(); });
     $("#closeOnboardingBtn").on("click", () => $("#onboarding").addClass("hidden"));
     $("#editProfileBtn").on("click", () => { setSheetOpen(false); openOnboarding(true); });
     appState.user = loadProfile();
-    
+
     if (!appState.user) openOnboarding(false);
-    else updateUsernameDisplay(); // Username Banner aktualisieren
+    else updateUsernameDisplay();
 }
 
+// Open the welcome screen: new (editMode = false) or «Meine Angaben ändern» (edit details, true)
 function openOnboarding(editMode) {
-    let form = $("#onboardingForm"); form.trigger("reset"); form.data("editMode", editMode);
+    let form = $("#onboardingForm");
+    form.trigger("reset");
+    form.data("editMode", editMode);
     if (appState.user) {
         $("#username").val(appState.user.username);
         $("#gender").val(appState.user.gender);
@@ -548,9 +738,11 @@ function openOnboarding(editMode) {
     }
     $("#onboardingTitle").text(editMode ? "Meine Angaben" : "Willkommen bei Safe Steps");
     $("#onboardingSubmit").text(editMode ? "Speichern" : "Starten");
-    $("#closeOnboardingBtn").toggle(editMode); $("#onboarding").removeClass("hidden");
+    $("#closeOnboardingBtn").toggle(editMode);
+    $("#onboarding").removeClass("hidden");
 }
 
+// Check the details, save them in the browser and (only the first time) write the user to the DB
 function submitOnboarding() {
     let username = $("#username").val().trim();
     let gender = $("#gender").val();
@@ -571,64 +763,122 @@ function submitOnboarding() {
     saveProfile(appState.user);
     updateUsernameDisplay();
 
-    if (!editMode) dbInsertUser(appState.user).then(r => { if (r.id !== null) { appState.user.user_id = r.id; saveProfile(appState.user); } }).catch(e => console.error(e));
-    $("#onboarding").addClass("hidden"); showToast(editMode ? "Angaben gespeichert." : "Danke! Du kannst jetzt loslegen.");
+    if (!editMode) {
+        dbInsertUser(appState.user)
+            .then(r => {
+                if (r.id !== null) {
+                    appState.user.user_id = r.id;
+                    saveProfile(appState.user);
+                }
+            })
+            .catch(e => console.error(e));
+    }
+    $("#onboarding").addClass("hidden");
+    showToast(editMode ? "Angaben gespeichert." : "Danke! Du kannst jetzt loslegen.");
 }
 
+// Show the username at the top left of the map
 function updateUsernameDisplay() {
     if (appState.user && appState.user.username) {
         $("#topUsername").html('<i class="fa-solid fa-user"></i> ' + escapeXml(appState.user.username)).removeClass("hidden");
     }
 }
 
-function loadProfile() { try { return JSON.parse(localStorage.getItem(PROFILE_KEY)); } catch (e) { return null; } }
-function saveProfile(user) { try { localStorage.setItem(PROFILE_KEY, JSON.stringify(user)); } catch (e) {} }
+// Read the profile from localStorage (null if there is none)
+function loadProfile() {
+    try {
+        return JSON.parse(localStorage.getItem(PROFILE_KEY));
+    } catch (e) {
+        return null;
+    }
+}
 
-// ------- Panel Optionen -------
+// Save the profile in localStorage
+function saveProfile(user) {
+    try {
+        localStorage.setItem(PROFILE_KEY, JSON.stringify(user));
+    } catch (e) {}
+}
+
+
+// ------- Panel «Anzeigeoptionen» (display options) -------
+
+// Connect the switches, the info button and opening/closing (tap or swipe)
 function initOptionsSheet() {
-    $("#toggleReports").prop("checked", true); $("#toggleLocation").prop("checked", true); $("#togglePastTracks").prop("checked", false); // vergangene Wege standardmässig aus
-    showLayer(appState.reports, true); showLayer(appState.markers, true); showLayer(appState.pastTracks, false);
+    $("#toggleReports").prop("checked", true);
+    $("#toggleLocation").prop("checked", true);
+    $("#togglePastTracks").prop("checked", false); // past tracks off by default
+    showLayer(appState.reports, true);
+    showLayer(appState.markers, true);
+    showLayer(appState.pastTracks, false);
 
+    // Open/close: tap on the header or swipe up / down
     $("#sheetHandle").on("click", () => setSheetOpen(!$("#optionsSheet").hasClass("open")));
     let startY = null;
     $("#sheetHandle").on("touchstart", e => startY = e.originalEvent.touches[0].clientY);
-    $("#sheetHandle").on("touchend", e => { if (startY === null) return; let dY = e.originalEvent.changedTouches[0].clientY - startY; if (dY < -30) setSheetOpen(true); if (dY > 30) setSheetOpen(false); startY = null; });
+    $("#sheetHandle").on("touchend", e => {
+        if (startY === null) return;
+        let dY = e.originalEvent.changedTouches[0].clientY - startY;
+        if (dY < -30) setSheetOpen(true);
+        if (dY > 30) setSheetOpen(false);
+        startY = null;
+    });
 
+    // Switches for the layers
     $("#toggleReports").on("change", function () { showLayer(appState.reports, this.checked); });
-    $("#togglePastTracks").on("change", function () { showLayer(appState.pastTracks, this.checked); }); // NEU
+    $("#togglePastTracks").on("change", function () { showLayer(appState.pastTracks, this.checked); });
     $("#toggleLocation").on("change", function () { showLayer(appState.markers, this.checked); if (this.checked) drawMarkers(); });
-    // Info-Knopf Klick-Logik
-    $("#infoBtn").on("click", function() {
+
+    // Info button: window «So funktioniert Safe Steps» (how it works)
+    $("#infoBtn").on("click", function () {
         setSheetOpen(false);
         $("#infoModal").removeClass("hidden");
     });
-    
-    $("#closeInfoBtn").on("click", function() {
+
+    $("#closeInfoBtn").on("click", function () {
         $("#infoModal").addClass("hidden");
     });
 }
 
-function setSheetOpen(open) { $("#optionsSheet").toggleClass("open", open); $("#sheetHandle").attr("aria-expanded", open); }
-function showLayer(layer, visible) { visible ? map.addLayer(layer) : map.removeLayer(layer); }
-// ------- Standort-Knopf (oben rechts) -------
-
-function goToMyLocation() {
-    if (appState.latLng) {
-        map.flyTo(appState.latLng, 17);
-    } else {
-        showToast("Dein Standort ist noch nicht bekannt.");
-    }
+// Open or close the panel
+function setSheetOpen(open) {
+    $("#optionsSheet").toggleClass("open", open);
+    $("#sheetHandle").attr("aria-expanded", open);
 }
 
-const LocateControl = L.Control.extend({
-    options: { position: 'topright' },
-    onAdd: function () {
-        let btn = L.DomUtil.create('button', 'locate-btn');
-        btn.type = 'button';
-        btn.title = 'Zu meinem Standort';
-        btn.innerHTML = '<i class="fa-solid fa-location-arrow"></i>';
-        L.DomEvent.disableClickPropagation(btn);
-        L.DomEvent.on(btn, 'click', goToMyLocation);
-        return btn;
-    }
-});
+// Show or hide a layer on the map
+function showLayer(layer, visible) {
+    visible ? map.addLayer(layer) : map.removeLayer(layer);
+}
+
+
+// ------- Dialog and toasts -------
+
+// Custom dialog window (instead of alert/confirm).
+// options: { title, text, ok, cancel } – without cancel only one button.
+// Returns a Promise: true for OK, false for cancel.
+function showDialog(options) {
+    return new Promise(resolve => {
+        $("#dialogTitle").text(options.title || "");
+        $("#dialogText").text(options.text || "");
+        $("#dialogOk").text(options.ok || "OK");
+        if (options.cancel) $("#dialogCancel").text(options.cancel).show();
+        else $("#dialogCancel").hide();
+        $("#dialog").removeClass("hidden");
+        $("#dialogOk").trigger("focus");
+        let close = res => {
+            $("#dialog").addClass("hidden");
+            $("#dialogOk, #dialogCancel").off("click");
+            resolve(res);
+        };
+        $("#dialogOk").on("click", () => close(true));
+        $("#dialogCancel").on("click", () => close(false));
+    });
+}
+
+// Short message at the bottom of the map, disappears after ms milliseconds (default 4 s)
+function showToast(text, ms) {
+    $("#toast").text(text).addClass("visible");
+    clearTimeout(toastTimeout);
+    toastTimeout = setTimeout(() => $("#toast").removeClass("visible"), ms || 4000);
+}

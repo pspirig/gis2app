@@ -1,12 +1,12 @@
 -- =====================================================================
--- Tabelle matched_track: auf das OSM-Fussnetz gematchte Wege
--- Ausführen in pgAdmin → Query Tool.
--- Wird vom Backend befüllt (Flask, /map_match/<track_id>), nicht von der App.
+-- matched_track.sql – Table matched_track: tracks matched to the OSM footpath network
+-- Run in pgAdmin → Query Tool.
+-- Filled by the backend (Flask, /map_match/<track_id>), not by the app.
 --
--- Eine Zeile pro Weg (UNIQUE track_id). Wird ein Weg nochmals gematcht,
--- überschreibt das Backend den alten Eintrag.
--- matched_fraction = Anteil der GPS-Punkte, die gematcht werden konnten (0–1).
--- Wege mit einem Wert unter 1 sind nur teilweise gematcht.
+-- One row per track (UNIQUE track_id). If a track is matched again,
+-- the backend overwrites the old entry.
+-- matched_fraction = share of GPS points that could be matched (0–1).
+-- Tracks with a value below 1 are only partially matched.
 -- =====================================================================
 
 CREATE TABLE gta26_g1.matched_track (

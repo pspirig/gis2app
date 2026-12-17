@@ -1,37 +1,53 @@
 """
-Counting-Algorithmus 1: Unsafe Points entlang der Wege (Safe Steps).
+prossecing_unsafepoints.py – Counting algorithm 1: unsafe points along the tracks
 
-Für jeden Weg, der gematcht ist UND einen kürzesten Weg hat, wird gezählt,
-wie viele Unsafe Points innerhalb von BUFFER_M Metern liegen – einmal entlang
-des tatsächlichen (gematchten) Wegs, einmal entlang des kürzesten Wegs.
+For every track that is matched AND has a shortest path, this script counts
+how many unsafe points lie within BUFFER_M metres – once along the actual
+(matched) track, once along the shortest path.
 
-Welche Unsafe Points zählen (Entscheid siehe «Vorgehen bei der Analyse»):
-  - ONLY_BEFORE_TRACK:  nur Punkte, die VOR dem Start des Wegs gemeldet wurden.
-                        Die Person konnte nur diese «kennen». Zeitlich sauber.
-  - EXCLUDE_SAME_TRACK: Punkte, die während DESSELBEN Wegs gemeldet wurden,
-                        werden nicht gezählt. Sie liegen per Definition auf dem
-                        tatsächlichen Weg und würden dessen Zählung künstlich erhöhen.
-                        Sie werden aber separat ausgewiesen (Spalte in der CSV).
-  Punkte ohne Zeitstempel werden bei ONLY_BEFORE_TRACK nicht gezählt.
+Which unsafe points are counted:
+  - ONLY_BEFORE_TRACK:  only points reported BEFORE the start of the track.
+                        These are the only ones the person could «know».
+                        Clean in terms of time.
+  - EXCLUDE_SAME_TRACK: points reported during the SAME track are not counted.
+                        By definition they lie on the actual track and would
+                        artificially increase its count.
+                        They are reported separately though (column in the CSV).
+  Points without a timestamp are not counted with ONLY_BEFORE_TRACK.
 
-Weil der tatsächliche Weg meist länger ist, erfasst sein Buffer schon rein
-zufällig mehr Punkte. Darum wird die Dichte (Punkte pro km) verwendet.
+Because the actual track is usually longer, its buffer captures more
+points purely by chance. That is why the density (points per km) is used.
 
-Ablauf:
-  1. Unsafe Points aus der Datenbank lesen (-> EPSG:2056), mit Zeit und track_id
-  2. Gematchte und kürzeste Wege mit Startzeit aus der Datenbank lesen (-> EPSG:2056)
-  3. Beide Wege mit BUFFER_M puffern
-  4. Punkte im Buffer finden (Spatial Join), Filter anwenden, zählen
-     (jeder Punkt max. 1x pro Weg)
-  5. Pro Weg: Punkte pro km in routeanalysis schreiben (UPDATE der Zeile,
-     die shortest_path.py angelegt hat)
-  6. Über alle Wege: Kennzahlen und Wilcoxon-Test in eine CSV schreiben,
-     dazu eine CSV mit den Werten pro Weg
+Steps:
+  1. Read the unsafe points from the database (-> EPSG:2056), with time and track_id
+  2. Read matched tracks and shortest paths with start time from the database (-> EPSG:2056)
+  3. Buffer both lines with BUFFER_M
+  4. Find the points in the buffer (spatial join), apply the filters, count
+     (each point at most once per track)
+  5. Per track: write points per km to routeanalysis (UPDATE of the row
+     created by shortest_path.py)
+  6. Across all tracks: write key figures and a Wilcoxon test to a CSV,
+     plus a CSV with the values per track
 
-Das Skript rechnet immer ALLE Wege neu – die Unsafe Points werden mit der
-Zeit mehr. Es kann also beliebig oft ausgeführt werden.
+The script always recomputes ALL tracks – the number of unsafe points grows
+over time. It can therefore be run as often as needed.
 
-Starten (im Ordner processing/):
+Input:   database (unsafe_point, matched_track, shortest_path, actual_track)
+Output:  routeanalysis.unsafepoint_exposure_*,
+         results_unsafepoints_summary.csv, results_unsafepoints_per_track.csv
+
+Functions:
+  load_unsafe_points()                 Read unsafe points with time and track_id from the DB
+  load_routes()                        Read matched tracks and shortest paths with start time
+  apply_filters(joined)                Decides which points are counted
+  count_in_buffer(routes, points)      Count and points per km in the buffer, per track
+  compute_exposure()                   Density for both lines and difference, per track
+  save_to_db(result)                   Write the values per track to routeanalysis
+  wilcoxon_test(diff)                  Paired Wilcoxon test on the differences
+  summarize(result, n_points_total)    Key figures across all tracks as a table
+  main()                               Whole procedure
+
+Start (in the folder processing/):
     python prossecing_unsafepoints.py
 """
 import os
@@ -42,32 +58,32 @@ import geopandas as gpd
 import pandas as pd
 from scipy.stats import wilcoxon
 
-# db.py aus dem Backend wiederverwenden (Login-Daten nur an einer Stelle)
+# Reuse db.py from the backend (login data in one place only)
 HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.dirname(HERE)          # Projektordner gis2app/
-sys.path.insert(0, ROOT)              # damit «backend» gefunden wird, egal wie gestartet
+ROOT = os.path.dirname(HERE)          # project folder gis2app/
+sys.path.insert(0, ROOT)              # so that «backend» is found, no matter how the script is started
 from backend.db import read_sql, execute
 
-# ------- Einstellungen (an einer Stelle, für alle Wege gleich) -------
+# ------- Settings -------
 
 SCHEMA = "gta26_g1"
-CRS_METRIC = "EPSG:2056"   # LV95, Meter
-BUFFER_M = 50              # m: Abstand Weg -> Unsafe Point
-MIN_TRACKS_FOR_TEST = 10   # ab so vielen Wegen wird der Wilcoxon-Test gerechnet
+CRS_METRIC = "EPSG:2056"   # LV95, metres
+BUFFER_M = 50              # m: distance track -> unsafe point
+MIN_TRACKS_FOR_TEST = 10   # the Wilcoxon test is computed from this many tracks on
 
-ONLY_BEFORE_TRACK = True   # nur Punkte zählen, die vor dem Start des Wegs gemeldet wurden
-EXCLUDE_SAME_TRACK = True  # Punkte, die während desselben Wegs gemeldet wurden, nicht zählen
+ONLY_BEFORE_TRACK = True   # only count points reported before the start of the track
+EXCLUDE_SAME_TRACK = True  # do not count points reported during the same track
 
 SUMMARY_CSV = os.path.join(HERE, "results_unsafepoints_summary.csv")
 PER_TRACK_CSV = os.path.join(HERE, "results_unsafepoints_per_track.csv")
 
 
-# ------- Daten laden -------
+# ------- Load data -------
 
 def load_unsafe_points():
-    """Liest alle Unsafe Points mit Zeitstempel und track_id (Punkte, EPSG:2056).
-    track_id heisst hier report_track_id, damit sie beim Spatial Join nicht
-    mit der track_id des Wegs verwechselt wird."""
+    """Reads all unsafe points with timestamp and track_id (points, EPSG:2056).
+    track_id is called report_track_id here, so that it is not confused
+    with the track_id of the track in the spatial join."""
     query = f"""
         SELECT unsafe_point_id,
                track_id  AS report_track_id,
@@ -84,10 +100,10 @@ def load_unsafe_points():
 
 
 def load_routes():
-    """Liest pro Weg den gematchten und den kürzesten Weg (beide in EPSG:2056)
-    sowie die Startzeit des Wegs. Nur Wege, für die beides existiert (INNER JOIN).
-    ST_SetSRID, weil die Spalten den allgemeinen Typ geometry haben.
-    Die App speichert immer 4326."""
+    """Reads the matched track and the shortest path per track (both in EPSG:2056)
+    as well as the start time of the track. Only tracks for which both exist (INNER JOIN).
+    ST_SetSRID, because the columns have the generic type geometry.
+    The app always stores 4326."""
     query = f"""
         SELECT m.track_id,
                a.start_time,
@@ -111,34 +127,34 @@ def load_routes():
     return matched, shortest
 
 
-# ------- Filter: welche Punkte zählen -------
+# ------- Filter: which points are counted -------
 
 def apply_filters(joined):
-    """Bekommt alle Paare (Punkt im Buffer eines Wegs) und gibt zurück:
-      - counted:    Paare, die gezählt werden
-      - same_track: Paare, bei denen der Punkt während desselben Wegs gemeldet wurde
-    Spalten: track_id, start_time, unsafe_point_id, report_track_id, reported_at."""
-    # Meldung ohne Weg (report_track_id leer) ist nie «derselbe Weg»
+    """Receives all pairs (point in the buffer of a track) and returns:
+      - counted:    pairs that are counted
+      - same_track: pairs where the point was reported during the same track
+    Columns: track_id, start_time, unsafe_point_id, report_track_id, reported_at."""
+    # A report without a track (empty report_track_id) is never «the same track»
     same = (joined["report_track_id"] == joined["track_id"]).fillna(False).astype(bool)
     keep = pd.Series(True, index=joined.index)
 
     if EXCLUDE_SAME_TRACK:
         keep &= ~same
     if ONLY_BEFORE_TRACK:
-        # Punkte ohne Zeitstempel: unbekannt, wann gemeldet -> nicht zählen
+        # Points without timestamp: unknown when reported -> not counted
         keep &= joined["reported_at"].notna() & (joined["reported_at"] < joined["start_time"])
 
     return joined[keep], joined[same]
 
 
-# ------- Zählen -------
+# ------- Counting -------
 
 def count_in_buffer(routes, points):
-    """Gibt pro Weg zurück: Anzahl gezählter Punkte, Punkte pro km und
-    Anzahl Punkte desselben Wegs im Buffer (DataFrame, Index = track_id).
+    """Returns per track: number of counted points, points per km and
+    number of points of the same track in the buffer (DataFrame, index = track_id).
 
-    Der Buffer ist EINE Fläche pro Weg: Liegt ein Punkt nahe an zwei Stellen
-    des Wegs, wird er trotzdem nur einmal gezählt.
+    The buffer is ONE area per track: if a point is close to two parts
+    of the track, it is still counted only once.
     """
     buffers = routes[["track_id", "start_time"]].copy()
     buffers["length_m"] = routes.geometry.length
@@ -159,11 +175,11 @@ def count_in_buffer(routes, points):
 
 
 def compute_exposure():
-    """Unsafe Points pro km für den tatsächlichen und den kürzesten Weg, pro track_id."""
+    """Unsafe points per km for the actual track and the shortest path, per track_id."""
     points = load_unsafe_points()
     matched, shortest = load_routes()
 
-    # Wege ohne Länge (defekte Geometrie) auslassen -> sonst Division durch 0
+    # Skip tracks without length (broken geometry) -> otherwise division by 0
     ok = (matched.geometry.length > 0) & (shortest.geometry.length > 0)
     matched, shortest = matched[ok], shortest[ok]
 
@@ -176,21 +192,21 @@ def compute_exposure():
         "count_shortest": s["count"],
         "length_actual_m": a["length_m"].round(1),
         "length_shortest_m": s["length_m"].round(1),
-        # während des Wegs selbst gemeldet (nicht gezählt, nur zur Info)
+        # reported during the track itself (not counted, for information only)
         "same_track_points": a["same_track"],
     })
-    # < 0 heisst: der gelaufene Weg führt an weniger Unsafe Points pro km vorbei
+    # < 0 means: the walked track passes fewer unsafe points per km
     result["diff"] = result["actual"] - result["shortest"]
     result.index.name = "track_id"
     return result.reset_index(), len(points)
 
 
-# ------- Pro Weg: in die Datenbank -------
+# ------- Per track: into the database -------
 
 def save_to_db(result):
-    """Schreibt die Unsafe-Point-Exposure (Punkte pro km) in routeanalysis.
-    Die Zeile pro Weg existiert schon (angelegt von shortest_path.py),
-    hier werden nur die drei Unsafe-Point-Spalten ergänzt."""
+    """Writes the unsafe point exposure (points per km) to routeanalysis.
+    The row per track already exists (created by shortest_path.py);
+    only the three unsafe point columns are filled in here."""
     for row in result.itertuples(index=False):
         execute(
             f"""
@@ -209,22 +225,22 @@ def save_to_db(result):
         )
 
 
-# ------- Über alle Wege: Kennzahlen in die CSV -------
+# ------- Across all tracks: key figures into the CSV -------
 
 def wilcoxon_test(diff):
-    """Gepaarter Wilcoxon-Vorzeichen-Rang-Test auf die Differenzen.
-    H0: Kein Unterschied zwischen tatsächlichem und kürzestem Weg.
-    Gibt (Statistik, p-Wert, Bemerkung) zurück."""
+    """Paired Wilcoxon signed-rank test on the differences.
+    H0: no difference between actual track and shortest path.
+    Returns (statistic, p-value, remark)."""
     if len(diff) < MIN_TRACKS_FOR_TEST:
         return None, None, f"zu wenige Wege für den Test (< {MIN_TRACKS_FOR_TEST})"
     if (diff == 0).all():
         return None, None, "alle Differenzen sind 0"
-    stat, p = wilcoxon(diff)  # Differenzen = 0 werden ausgelassen (Standard)
+    stat, p = wilcoxon(diff)  # differences = 0 are left out (default)
     return float(stat), float(p), ""
 
 
 def summarize(result, n_points_total):
-    """Kennzahlen über alle Wege als Tabelle (Spalten: kennzahl, wert)."""
+    """Key figures across all tracks as a table (columns: kennzahl, wert)."""
     stat, p, note = wilcoxon_test(result["diff"])
     rows = [
         ("berechnet_am", datetime.now().strftime("%Y-%m-%d %H:%M")),
@@ -251,9 +267,10 @@ def summarize(result, n_points_total):
     return pd.DataFrame(rows, columns=["kennzahl", "wert"])
 
 
-# ------- Ablauf -------
+# ------- Procedure -------
 
 def main():
+    """Whole procedure: count, write to the database, write key figures to the CSV."""
     result, n_points_total = compute_exposure()
     if result.empty:
         print("Keine Wege mit gematchtem UND kürzestem Weg gefunden.")

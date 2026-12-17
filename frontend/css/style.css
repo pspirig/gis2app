@@ -1,15 +1,48 @@
-/* ---------- Farben aus dem Entwurf ---------- */
+/* =====================================================================
+   style.css – Appearance of the Safe Steps app
+
+   All colours and sizes that are used several times are defined as
+   variables in :root (e.g. var(--navy)). The sections roughly follow the
+   structure of index.html.
+
+   Sections:
+     Colours and sizes (variables)
+     Basic layout
+     Map (location dot, zoom, location and flag buttons)
+     General buttons (from the exercise template, not used)
+     Windows (new report, welcome screen, info) and forms
+     Error messages
+     Reports on the map (flags)
+     Display options panel
+     Timer and hint during the recording
+     Start / end track bar
+     Short messages (toast)
+     Dialog window
+     Welcome screen
+     Username display
+     Info button
+     Trash button
+     Empty flags
+
+   Layers (z-index), from bottom to top:
+     map < buttons/timer/toast (1000) < bar (1400) < panel (1500)
+     < bottom frame (1600) < windows (2000) < welcome screen (2050) < dialog (2100)
+   ===================================================================== */
+
+
+/* ------- Colours and sizes (variables) ------- */
+/* Colours from the design draft */
 :root {
     --navy: #2c3e6b;
     --red: #b02a12;
     --blue: #3b7ddd;
-    --sheet-peek: 72px; /* so viel vom Panel ist im eingeklappten Zustand sichtbar */
-    --bar-height: 88px; /* sichtbare Höhe der Leiste «Weg starten» */
-    --frame: 10px;      /* dunkelblauer Rahmen rund um die App (wie im Entwurf) */
-    --bottom-ui: calc(var(--frame) + var(--sheet-peek) + var(--bar-height)); /* alles, was unten die Karte verdeckt */
+    --sheet-peek: 72px; /* how much of the panel is visible when collapsed */
+    --bar-height: 88px; /* visible height of the start / end track bar */
+    --frame: 10px;      /* dark blue frame around the app (as in the design draft) */
+    --bottom-ui: calc(var(--frame) + var(--sheet-peek) + var(--bar-height)); /* everything that covers the map at the bottom */
 }
 
-/* ---------- Grundlayout ---------- */
+/* ------- Basic layout ------- */
 html, body {
     width: 100%;
     font-family: 'Source Sans 3', sans-serif;
@@ -21,7 +54,7 @@ html {
 }
 
 body {
-    background: var(--navy); /* sichtbar als Rahmen um die Karte */
+    background: var(--navy); /* visible as a frame around the map */
     display: flex;
     flex-direction: column;
     position: fixed;
@@ -32,6 +65,7 @@ h1, h2, h3, h4, h5, h6 {
     font-family: 'Anton', sans-serif;
 }
 
+/* Header (from the exercise template, not used in index.html) */
 header {
     border-bottom: 1px solid aliceblue;
     background: #ffffff;
@@ -46,11 +80,11 @@ header {
     flex-grow: 1;
     align-items: stretch;
     display: flex;
-    position: relative; /* Bezugsrahmen für den Fahnen-Knopf */
-    margin: var(--frame) var(--frame) 0; /* Rahmen oben, links, rechts */
+    position: relative; /* reference frame for the flag button */
+    margin: var(--frame) var(--frame) 0; /* frame top, left, right */
 }
 
-/* Rahmen unten: liegt über Leiste und Panel, aber unter dem Meldungs-Fenster */
+/* Bottom frame: lies above the bar and panel, but below the report window */
 body::after {
     content: "";
     position: fixed;
@@ -63,17 +97,17 @@ body::after {
     pointer-events: none;
 }
 
-/* ---------- Karte ---------- */
+/* ------- Map ------- */
 #map {
     flex: 1;
 }
 
-/* Standortpunkt: leichter Schatten */
+/* Location dot: light shadow */
 .location-dot {
     filter: drop-shadow(0 0 3px rgba(0, 0, 0, 0.4));
 }
 
-/* Zoom-Knöpfe: weiss, abgerundet */
+/* Zoom buttons: white, rounded */
 .leaflet-bar {
     border: none !important;
     border-radius: 8px !important;
@@ -95,7 +129,7 @@ body::after {
     border-bottom: 1px solid #ddd !important;
 }
 
-/* Dunkelblauer runder Standort-Knopf (oben rechts) */
+/* Dark blue round location button (top right) */
 .locate-btn {
     width: 48px;
     height: 48px;
@@ -115,10 +149,10 @@ body::after {
     transform: scale(0.95);
 }
 
-/* Roter runder Knopf mit Fahne (unten links) */
+/* Red round button with flag (bottom left) */
 .flag-btn {
     position: absolute;
-    bottom: calc(var(--bottom-ui) + 16px); /* über Leiste und eingeklapptem Panel */
+    bottom: calc(var(--bottom-ui) + 16px); /* above the bar and the collapsed panel */
     left: 20px;
     z-index: 1000;
     width: 64px;
@@ -143,7 +177,7 @@ body::after {
     transform: scale(0.95);
 }
 
-/* ---------- Buttons ---------- */
+/* ------- General buttons (from the exercise template, not used in index.html) ------- */
 .section p {
     text-align: justify;
 }
@@ -165,9 +199,9 @@ body::after {
 }
 
 
-/* ---------- Fenster «Meldung erfassen» ---------- */
+/* ------- Windows (new report, welcome screen, info) and forms ------- */
 
-/* Dunkler Hintergrund über der ganzen Seite */
+/* Dark background over the whole page */
 .modal {
     position: fixed;
     inset: 0;
@@ -175,7 +209,7 @@ body::after {
     display: flex;
     align-items: center;
     justify-content: center;
-    z-index: 2000; /* über der Leaflet-Karte */
+    z-index: 2000; /* above the Leaflet map */
     padding: 16px;
 }
 
@@ -183,7 +217,7 @@ body::after {
     display: none;
 }
 
-/* Weisse Karte mit dunkelblauem Rahmen */
+/* White card with dark blue border */
 .modal-box {
     background: #ffffff;
     border: 10px solid var(--navy);
@@ -195,7 +229,7 @@ body::after {
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
 }
 
-/* Fahne links, X rechts */
+/* Flag left, X right */
 .modal-top {
     display: flex;
     justify-content: space-between;
@@ -220,7 +254,7 @@ body::after {
     justify-content: center;
 }
 
-/* Titel «MELDUNG ERFASSEN» */
+/* Window title (red, uppercase) */
 .modal-title {
     font-family: 'Source Sans 3', sans-serif;
     font-weight: 700;
@@ -233,7 +267,7 @@ body::after {
     border-bottom: 2px solid var(--navy);
 }
 
-/* Abschnitte mit blauer Trennlinie */
+/* Sections with a blue separator line */
 .form-section {
     padding: 12px 0;
     border-bottom: 2px solid var(--navy);
@@ -250,7 +284,7 @@ body::after {
     color: #222;
 }
 
-/* Dropdown und Textfeld */
+/* Dropdown and text field */
 .form-field {
     display: block;
     box-sizing: border-box;
@@ -263,27 +297,27 @@ body::after {
     background: #ffffff;
 }
 
-/* Hinweis bei Übergriffen (unter der Kategorienauswahl) */
+/* Hint for assaults (below the category selection) */
 .police-hint {
-    display: flex;              /* Icon und Text nebeneinander */
-    align-items: flex-start;    /* oben ausrichten */
-    gap: 8px;                   /* Abstand Icon ↔ Text */
-    margin: 12px 0 0;           /* Abstand nach oben zu den Kategorien */
-    padding: 10px 12px;         /* Innenabstand */
+    display: flex;              /* icon and text side by side */
+    align-items: flex-start;    /* align at the top */
+    gap: 8px;                   /* space icon ↔ text */
+    margin: 12px 0 0;           /* space above, to the categories */
+    padding: 10px 12px;         /* inner spacing */
     font-size: 14px;
     line-height: 1.4;
-    color: var(--red);          /* rote Schrift (Farbe aus eurem Design) */
-    background: #fdecea;        /* hellroter Hintergrund */
-    border-left: 4px solid var(--red);  /* roter Balken links */
-    border-radius: 6px;         /* abgerundete Ecken */
+    color: var(--red);          /* red text (colour from the design) */
+    background: #fdecea;        /* light red background */
+    border-left: 4px solid var(--red);  /* red bar on the left */
+    border-radius: 6px;         /* rounded corners */
 }
 
 .police-hint i {
-    margin-top: 2px;            /* Icon leicht nach unten, auf Texthöhe */
+    margin-top: 2px;            /* icon slightly lower, at text height */
 }
 
 
-/* Kategorien: runder Kreis links, Text rechts */
+/* Selection (categories, familiarity, consent): text and round circle */
 .check-row {
     display: flex;
     align-items: center;
@@ -314,7 +348,7 @@ body::after {
     background: #a9c1e8;
 }
 
-/* Häkchen im Kreis */
+/* Check mark in the circle */
 .check-row input[type="checkbox"]:checked::after,
 .check-row input[type="radio"]:checked::after,
 .consent-row input[type="checkbox"]:checked::after {
@@ -329,7 +363,7 @@ body::after {
     transform: rotate(45deg);
 }
 
-/* Roter Absenden-Knopf */
+/* Red submit button */
 .btn-send {
     display: block;
     margin: 8px auto 0;
@@ -350,11 +384,11 @@ body::after {
     filter: brightness(1.1);
 }
 
-/* ---------- Fehlermeldungen oben auf der Karte ---------- */
+/* ------- Error messages at the top of the map ------- */
 .error-messages {
-    display: none; /* wird per JS mit .show() eingeblendet */
+    display: none; /* shown by JS with .show() */
     position: absolute;
-    top: 60px; /* unter dem Timer */
+    top: 60px; /* below the timer */
     left: 12px;
     right: 72px;
     z-index: 1000;
@@ -366,13 +400,13 @@ body::after {
     box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
 }
 
-/* Leaflet-Quellenangabe (swisstopo) über das eingeklappte Panel schieben */
+/* Move the Leaflet attribution (swisstopo) above the collapsed panel */
 .leaflet-bottom {
     bottom: var(--bottom-ui);
 }
 
 
-/* ---------- Meldungen auf der Karte (rote Fahnen) ---------- */
+/* ------- Reports on the map (red flags) ------- */
 .report-flag {
     background: none;
     border: none;
@@ -382,20 +416,20 @@ body::after {
 }
 
 
-/* ---------- Panel «Anzeigeoptionen» ---------- */
+/* ------- Display options panel ------- */
 .sheet {
     position: fixed;
     left: var(--frame);
     right: var(--frame);
     bottom: var(--frame);
     height: 75vh;
-    z-index: 1500; /* über der Karte, unter dem Meldungs-Fenster (2000) */
+    z-index: 1500; /* above the map, below the report window (2000) */
     background: #ffffff;
     border: 2px solid var(--navy);
     border-bottom: none;
     border-radius: 32px 32px 0 0;
     box-shadow: 0 -4px 12px rgba(0, 0, 0, 0.2);
-    /* eingeklappt: nach unten schieben, nur der Kopf schaut heraus */
+    /* collapsed: move down, only the header sticks out */
     transform: translateY(calc(100% - var(--sheet-peek)));
     transition: transform 0.3s ease;
     display: flex;
@@ -406,7 +440,7 @@ body::after {
     transform: translateY(0);
 }
 
-/* Kopf mit Strich und Titel – ist ein Button, damit man ihn antippen kann */
+/* Header with grip and title – is a button so that it can be tapped */
 .sheet-header {
     flex-shrink: 0;
     height: var(--sheet-peek);
@@ -420,10 +454,10 @@ body::after {
     justify-content: center;
     gap: 12px;
     font-family: inherit;
-    touch-action: none; /* Wischen nicht als Seiten-Scrollen behandeln */
+    touch-action: none; /* do not treat swiping as page scrolling */
 }
 
-/* Kleiner Strich oben («Griff») */
+/* Small line at the top ("grip") */
 .sheet-grip {
     width: 44px;
     height: 3px;
@@ -444,12 +478,12 @@ body::after {
     overflow-y: auto;
     padding: 4px 20px 20px;
     display: flex;
-    flex-direction: column; /* damit der Footer nach unten rutschen kann */
+    flex-direction: column; /* so that the footer can move to the bottom */
 }
 
-/* Footer im Panel: ganz unten, klein und dezent */
+/* Footer in the panel: at the very bottom, small and subtle */
 .sheet-footer {
-    margin-top: auto; /* schiebt ihn ans Ende des Panels */
+    margin-top: auto; /* pushes it to the end of the panel */
     padding-top: 24px;
     text-align: center;
     font-size: 13px;
@@ -461,7 +495,7 @@ body::after {
     color: var(--navy);
 }
 
-/* Zeile: Text links, Schalter rechts, blaue Linie darunter */
+/* Row: text left, switch right, blue line below */
 .toggle-row {
     display: flex;
     align-items: center;
@@ -474,7 +508,7 @@ body::after {
     cursor: pointer;
 }
 
-/* Schalter (Checkbox im Look eines Toggles) */
+/* Switch (checkbox styled as a toggle) */
 .toggle {
     appearance: none;
     -webkit-appearance: none;
@@ -484,16 +518,16 @@ body::after {
     height: 32px;
     margin: 0;
     border-radius: 999px;
-    background: #c5cbd8; /* aus */
+    background: #c5cbd8; /* off */
     cursor: pointer;
     transition: background 0.2s ease;
 }
 
 .toggle:checked {
-    background: var(--navy); /* an */
+    background: var(--navy); /* on */
 }
 
-/* Weisser Knopf im Schalter */
+/* White knob in the switch */
 .toggle::after {
     content: "";
     position: absolute;
@@ -511,7 +545,8 @@ body::after {
 }
 
 
-/* ---------- Timer oben in der Mitte ---------- */
+/* ------- Timer and hint during the recording ------- */
+/* Timer at the top centre */
 .timer {
     position: absolute;
     top: 12px;
@@ -523,7 +558,7 @@ body::after {
     font-weight: 700;
     font-size: 20px;
     letter-spacing: 1px;
-    font-variant-numeric: tabular-nums; /* Ziffern gleich breit → Timer «zappelt» nicht */
+    font-variant-numeric: tabular-nums; /* digits equally wide → the timer does not "jump" */
     padding: 6px 16px;
     box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
 }
@@ -531,9 +566,11 @@ body::after {
 .timer.hidden {
     display: none;
 }
+
+/* Hint to keep the app and the screen on, below the timer */
 .track-hint {
     position: absolute;
-    top: 60px; /* direkt unter dem Timer */
+    top: 60px; /* directly below the timer */
     left: 50%;
     transform: translateX(-50%);
     z-index: 1001;
@@ -558,9 +595,10 @@ body::after {
     visibility: hidden;
 }
 
-/* ---------- Leiste «Weg starten / Weg beenden» ---------- */
-/* Liegt direkt über dem Panel; das Panel überlappt sie unten ein Stück,
-   damit hinter den runden Ecken die Leistenfarbe sichtbar ist (wie im Entwurf). */
+
+/* ------- Start / end track bar ------- */
+/* Lies directly above the panel; the panel overlaps it a bit at the bottom,
+   so that the bar colour is visible behind the rounded corners (as in the design draft). */
 .track-bar {
     position: fixed;
     left: var(--frame);
@@ -569,7 +607,7 @@ body::after {
     height: calc(var(--bar-height) + 32px);
     padding-bottom: 32px;
     box-sizing: border-box;
-    z-index: 1400; /* unter dem Panel (1500) */
+    z-index: 1400; /* below the panel (1500) */
     background: #ffffff;
     box-shadow: 0 -2px 6px rgba(0, 0, 0, 0.15);
     display: flex;
@@ -594,13 +632,13 @@ body::after {
     color: #ffffff;
 }
 
-/* Runder Knopf: rot mit weisser Schrift (LOS) */
+/* Round button: red with white text (start button) */
 .track-btn {
     background: var(--red);
     color: #ffffff;
     border: none;
     border-radius: 999px;
-    padding: 10px 40px 10px 46px; /* rechts weniger wegen letter-spacing */
+    padding: 10px 40px 10px 46px; /* less on the right because of letter-spacing */
     font-family: inherit;
     font-weight: 700;
     font-size: 17px;
@@ -610,7 +648,7 @@ body::after {
     box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
 }
 
-/* …und umgekehrt beim Aufzeichnen: weiss mit roter Schrift (STOP) */
+/* …and the other way round while recording: white with red text (stop button) */
 .track-bar.active .track-btn {
     background: #ffffff;
     color: var(--red);
@@ -621,11 +659,11 @@ body::after {
 }
 
 
-/* ---------- Kurze Hinweise (Toast) über der Leiste ---------- */
+/* ------- Short messages (toast) above the bar ------- */
 .toast {
     position: absolute;
     left: 50%;
-    bottom: calc(var(--bottom-ui) + 96px); /* über dem Fahnen-Knopf */
+    bottom: calc(var(--bottom-ui) + 96px); /* above the flag button */
     transform: translate(-50%, 10px);
     width: max-content;
     max-width: calc(100% - 48px);
@@ -649,9 +687,9 @@ body::after {
 }
 
 
-/* ---------- Eigenes Dialogfenster ---------- */
+/* ------- Dialog window ------- */
 .dialog-modal {
-    z-index: 2100; /* auch über dem Fenster «Meldung erfassen» */
+    z-index: 2100; /* also above the new report window */
 }
 
 .dialog-box {
@@ -664,7 +702,7 @@ body::after {
     line-height: 1.45;
     color: #222;
     margin: 16px 0 22px;
-    white-space: pre-line; /* Zeilenumbrüche (\n) im Text anzeigen */
+    white-space: pre-line; /* show line breaks (\n) in the text */
 }
 
 .dialog-buttons {
@@ -677,7 +715,7 @@ body::after {
     margin: 0;
 }
 
-/* Beide Knöpfe gleich breit nebeneinander */
+/* Both buttons side by side with equal width */
 .dialog-buttons > button {
     flex: 1 1 0;
     min-width: 0;
@@ -686,7 +724,7 @@ body::after {
     letter-spacing: 1px;
 }
 
-/* Zweiter Knopf: weiss mit blauem Rand */
+/* Second button: white with blue border */
 .btn-outline {
     background: #ffffff;
     color: var(--navy);
@@ -706,9 +744,9 @@ body::after {
 }
 
 
-/* ---------- Start-Bildschirm (Angaben + Datenschutz) ---------- */
+/* ------- Welcome screen (user details + privacy) ------- */
 .onboarding-modal {
-    z-index: 2050; /* über allem, ausser den Dialogfenstern (2100) */
+    z-index: 2050; /* above everything except the dialog windows (2100) */
 }
 
 .onboarding-intro {
@@ -725,7 +763,7 @@ body::after {
     margin: 0 0 12px;
 }
 
-/* Einwilligung: Kreis links, Text links daneben */
+/* Consent: circle left, text next to it */
 .consent-row {
     display: flex;
     align-items: flex-start;
@@ -735,7 +773,7 @@ body::after {
     cursor: pointer;
 }
 
-/* Link-Knopf im Panel «Anzeigeoptionen» */
+/* Link button for editing the user details in the display options panel */
 .link-btn {
     align-self: flex-start;
     margin-top: 18px;
@@ -748,7 +786,9 @@ body::after {
     text-decoration: underline;
     cursor: pointer;
 }
-/* ---------- Username Anzeige (mit Personen-Icon) ---------- */
+
+
+/* ------- Username display at the top left (with person icon) ------- */
 .top-username {
     position: absolute;
     top: calc(var(--frame) + 12px);
@@ -765,11 +805,13 @@ body::after {
     align-items: center;
     gap: 8px;
 }
+
 .top-username.hidden {
     display: none;
 }
 
-/* ---------- NEU: Info-Knopf (Anzeigeoptionen) ---------- */
+
+/* ------- Info button (display options panel) ------- */
 .info-btn {
     display: flex;
     align-items: center;
@@ -791,7 +833,7 @@ body::after {
     justify-content: center;
     width: 24px;
     height: 24px;
-    background: #a9c1e8; /* hellblau */
+    background: #a9c1e8; /* light blue */
     color: #ffffff;
     border-radius: 50%;
     font-size: 15px;
@@ -800,7 +842,8 @@ body::after {
     font-weight: 700;
 }
 
-/* ---------- NEU: Mülleimer-Knopf & Layout in der Track-Bar ---------- */
+
+/* ------- Trash button and button group in the bar ------- */
 .track-bar-actions {
     display: flex;
     align-items: center;
@@ -831,17 +874,19 @@ body::after {
     display: none;
 }
 
-/* ---------- NEU: Leere Flaggen (rot umrandet, weiss gefüllt) ---------- */
+
+/* ------- Empty flags: report not filled in yet (red outline, white fill) ------- */
 .report-flag-empty {
     background: none;
     border: none;
-    color: var(--red); /* Rahmenfarbe für fa-regular */
+    color: var(--red); /* outline colour for fa-regular */
     font-size: 22px;
     filter: drop-shadow(0 1px 2px rgba(255, 255, 255, 0.9));
 }
-/* Optionaler weisser Background für Font-Awesome Regular Flags */
+
+/* White background for the Font Awesome flag (fa-regular) */
 .report-flag-empty i {
     background: #fff;
     -webkit-background-clip: text;
     border-radius: 4px;
-}
+}

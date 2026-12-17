@@ -1,14 +1,14 @@
-# Zugangsdaten zur Datenbank – nie auf GitHub hochladen!
+# Database login data – never upload to GitHub!
 backend/db_login.json
 
 # Python
 __pycache__/
 *.pyc
 
-# Editor / System
+# Editor / system
 .vscode/
 .DS_Store
 
-# OSM-Fussnetz (wird vom Backend heruntergeladen, gross)
+# OSM footpath network (downloaded by the backend, large)
 backend/data/
 backend/cache/

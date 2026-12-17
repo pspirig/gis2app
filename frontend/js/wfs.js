@@ -1,40 +1,59 @@
-// ======= Daten in die Datenbank schreiben (GeoServer / WFS-T) =======
+// =====================================================================
+// wfs.js – Database access of the app via the GeoServer (WFS / WFS-T)
 //
-// Funktionen, die app.js aufruft:
-//   dbInsertUser(user)      → Tabelle user
-//   dbInsertReport(report)  → Tabelle unsafe_point
-//   dbInsertTrack(track)    → Tabelle actual_track
+// Writes reports, tracks and users to the database with a WFS transaction
+// (WFS-T) and loads reports and the user's own tracks with WFS GetFeature.
+// The addresses and layer names are in config.js (WFS_CONFIG).
 //
-// Alle geben ein Promise zurück:
-//   Erfolg: { id, pending }  id = neue ID aus der Datenbank (oder null)
-//                            pending = true, wenn nur im Browser zwischengespeichert
-//   Fehler: Error mit einer Meldung
+// Functions called by app.js:
+//   dbInsertUser(user)      → table user
+//   dbInsertReport(report)  → table unsafe_point
+//   dbInsertTrack(track)    → table actual_track
+//   dbLoadReports()         ← all reports (category and location only)
+//   dbLoadTracks(userId)    ← the user's own past tracks
+//   escapeXml(text)         Replace special characters (also used for HTML in app.js)
 //
-// Platzhalter-Modus (WFS_CONFIG.enabled = false, siehe config.js):
-// Nichts geht an den Server. Die Daten landen im Browser (localStorage, Schlüssel
-// «safesteps_pending») und in der Konsole. Anschauen in der Browser-Konsole mit:
+// Internal helper functions:
+//   insertFeature           Placeholder mode or real insert
+//   buildInsertXml          Build the XML for the WFS transaction
+//   coordinatesGml, pointGml, multiLineGml   Geometries as GML
+//   sendTransaction         Send the XML to the GeoServer, read the new ID
+//   findXmlNode, parseFeatureId              Evaluate the response
+//   storePending, getPendingData             Placeholder mode (localStorage)
+//
+// The insert functions return a Promise:
+//   Success: { id, pending }  id = new ID from the database (or null)
+//                             pending = true if only stored in the browser
+//   Error:   Error with a message
+//
+// Placeholder mode (WFS_CONFIG.enabled = false, see config.js):
+// Nothing is sent to the server. The data ends up in the browser (localStorage,
+// key «safesteps_pending») and in the console. View it in the browser console with:
 //   getPendingData()
+// =====================================================================
 
 const PENDING_KEY = "safesteps_pending";
 
 
-// ------- Öffentliche Funktionen -------
+// ------- Save data (insert) -------
 //
-// Die Felder stehen in derselben Reihenfolge wie die Spalten in der Tabelle
-// (inkl. geometry). user_id, track_id und unsafe_point_id fehlen absichtlich:
-// Diese IDs vergibt die Datenbank selbst.
-// Werte, die null sind, werden weggelassen → in der Datenbank steht dann NULL.
+// The fields are in the same order as the columns in the table
+// (incl. geometry). user_id, track_id and unsafe_point_id are left out on purpose:
+// the database assigns these IDs itself.
+// Values that are null are left out → the database then stores NULL.
 
+// Create a new user (details from the welcome screen)
 function dbInsertUser(user) {
     return insertFeature(WFS_CONFIG.layers.user, {
         username: user.username,
         gender: user.gender,
         age: user.age,
         familiarity: user.familiarity
-        // tackingactive (sic, so heisst die Spalte) wird von der App nicht verwendet
+        // tackingactive (sic, that is the column name) is not used by the app
     });
 }
 
+// Save a report (unsafe place)
 function dbInsertReport(report) {
     return insertFeature(WFS_CONFIG.layers.report, {
         user_id: report.userId,
@@ -45,6 +64,7 @@ function dbInsertReport(report) {
     });
 }
 
+// Save a walked track (MultiLineString, one part per section without a gap)
 function dbInsertTrack(track) {
     return insertFeature(WFS_CONFIG.layers.track, {
         user_id: track.userId,
@@ -55,16 +75,16 @@ function dbInsertTrack(track) {
     });
 }
 
-// ------- Meldungen aus der Datenbank laden (alle User) -------
+// ------- Load reports from the database (all users) -------
 //
-// Holt alle Meldungen über den GeoServer (WFS GetFeature).
-// Mit propertyName fragen wir NUR die Kategorie und den Ort ab –
-// Kein user_id, track_id und Zeit
+// Gets all reports via the GeoServer (WFS GetFeature).
+// With propertyName we ONLY request the category and the location –
+// no user_id, no track_id and no time.
 //
-// Gibt ein Promise zurück: Liste von { lat, lng, category }
+// Returns a Promise: list of { lat, lng, category }
 
 function dbLoadReports() {
-    // Platzhalter-Modus: es gibt keine Datenbank → leere Liste
+    // Placeholder mode: there is no database → empty list
     if (!WFS_CONFIG.enabled) return Promise.resolve([]);
 
     return new Promise(function (resolve, reject) {
@@ -74,7 +94,7 @@ function dbLoadReports() {
             dataType: "json",
             data: {
                 service: "WFS",
-                version: "1.0.0",            // 1.0.0: Koordinaten immer als Länge, Breite
+                version: "1.0.0",            // 1.0.0: coordinates always as longitude, latitude
                 request: "GetFeature",
                 typeName: WFS_CONFIG.workspace + ":" + WFS_CONFIG.layers.report,
                 propertyName: "reason_category,geometry",
@@ -98,16 +118,16 @@ function dbLoadReports() {
 }
 
 
-// ------- Eigene vergangene Wege aus der Datenbank laden -------
+// ------- Load the user's own past tracks from the database -------
 //
-// Holt alle Wege mit der user_id des eigenen Profils über den GeoServer (WFS GetFeature).
-// CQL_FILTER wirkt wie ein WHERE in SQL: nur Zeilen mit dieser user_id.
+// Gets all tracks with the user_id of the own profile via the GeoServer (WFS GetFeature).
+// CQL_FILTER works like a WHERE in SQL: only rows with this user_id.
 //
-// Gibt ein Promise zurück: Liste von Wegen, jeder Weg = Liste von Teilstücken,
-// jedes Teilstück = Liste von [lat, lng] (so wie Leaflet es braucht)
+// Returns a Promise: list of tracks, each track = list of parts,
+// each part = list of [lat, lng] (as Leaflet needs it)
 
 function dbLoadTracks(userId) {
-    // Platzhalter-Modus oder (noch) keine user_id → nichts zu laden
+    // Placeholder mode or no user_id (yet) → nothing to load
     if (!WFS_CONFIG.enabled || userId === null || userId === undefined) return Promise.resolve([]);
 
     return new Promise(function (resolve, reject) {
@@ -117,7 +137,7 @@ function dbLoadTracks(userId) {
             dataType: "json",
             data: {
                 service: "WFS",
-                version: "1.0.0",            // 1.0.0: Koordinaten immer als Länge, Breite
+                version: "1.0.0",            // 1.0.0: coordinates always as longitude, latitude
                 request: "GetFeature",
                 typeName: WFS_CONFIG.workspace + ":" + WFS_CONFIG.layers.track,
                 CQL_FILTER: "user_id=" + parseInt(userId, 10),
@@ -128,11 +148,11 @@ function dbLoadTracks(userId) {
                 let tracks = (geojson.features || [])
                     .filter(f => f.geometry)
                     .map(function (f) {
-                        // MultiLineString: mehrere Teilstücke; LineString: nur eines
+                        // MultiLineString: several parts; LineString: only one
                         let parts = f.geometry.type === "MultiLineString"
                             ? f.geometry.coordinates
                             : [f.geometry.coordinates];
-                        // GeoJSON: [Länge, Breite] → Leaflet: [Breite, Länge]
+                        // GeoJSON: [longitude, latitude] → Leaflet: [latitude, longitude]
                         return parts.map(part => part.map(c => [c[1], c[0]]));
                     });
                 resolve(tracks);
@@ -145,8 +165,9 @@ function dbLoadTracks(userId) {
 }
 
 
-// ------- Ablauf: Platzhalter oder echter Insert -------
+// ------- Procedure: placeholder or real insert -------
 
+// Placeholder mode: store in the browser. Otherwise: WFS transaction to the GeoServer.
 function insertFeature(layer, properties) {
     if (!WFS_CONFIG.enabled) {
         storePending(layer, properties);
@@ -160,17 +181,18 @@ function insertFeature(layer, properties) {
 }
 
 
-// ------- XML für die WFS-Transaktion bauen -------
+// ------- Build the XML for the WFS transaction -------
 
+// Builds the XML for an insert into the layer `layer` with the fields `properties`
 function buildInsertXml(layer, properties) {
     let ws = WFS_CONFIG.workspace;
     let fields = "";
 
     for (let [name, value] of Object.entries(properties)) {
-        // Leere Werte weglassen → in der Datenbank steht dann NULL
+        // Leave out empty values → the database then stores NULL
         if (value === null || value === undefined) continue;
 
-        // Geometrie ist schon fertiges GML → nicht escapen. Alles andere schon.
+        // Geometry is already finished GML → do not escape. Everything else: escape.
         let content = (typeof value === "object" && value.gml) ? value.gml : escapeXml(value);
         fields += "      <" + ws + ":" + name + ">" + content + "</" + ws + ":" + name + ">\n";
     }
@@ -187,23 +209,25 @@ function buildInsertXml(layer, properties) {
         + '</wfs:Transaction>';
 }
 
-// Geometrien im GML-Format. Achtung: Reihenfolge ist «Länge,Breite» (x,y)!
+// Geometries in GML format. Caution: the order is «longitude,latitude» (x,y)!
 
+// List of {lat, lng} → <gml:coordinates>
 function coordinatesGml(points) {
     let coords = points.map(function (p) { return p.lng + "," + p.lat; }).join(" ");
     return '<gml:coordinates decimal="." cs="," ts=" ">' + coords + '</gml:coordinates>';
 }
 
+// A point (report)
 function pointGml(lat, lng) {
     return '<gml:Point srsName="' + WFS_CONFIG.srsName + '">'
         + coordinatesGml([{ lat: lat, lng: lng }])
         + '</gml:Point>';
 }
 
-// Ein Weg kann Lücken haben → jedes Teilstück ist eine eigene Linie
+// A track can have gaps → each part is a separate line
 function multiLineGml(segments) {
     let members = segments
-        .filter(function (seg) { return seg.length >= 2; }) // eine Linie braucht mind. 2 Punkte
+        .filter(function (seg) { return seg.length >= 2; }) // a line needs at least 2 points
         .map(function (seg) {
             return '<gml:lineStringMember><gml:LineString>'
                 + coordinatesGml(seg)
@@ -215,8 +239,9 @@ function multiLineGml(segments) {
 }
 
 
-// ------- An den GeoServer schicken und Antwort auswerten -------
+// ------- Send to the GeoServer and evaluate the response -------
 
+// Sends the XML via POST. Promise: new ID (or null), reject on error.
 function sendTransaction(xml) {
     return new Promise(function (resolve, reject) {
         $.ajax({
@@ -238,7 +263,7 @@ function sendTransaction(xml) {
                         new XMLSerializer().serializeToString(response));
                 }
 
-                // Die neue ID steht in der Antwort, z. B. <ogc:FeatureId fid="unsafe_point.12"/>
+                // The new ID is in the response, e.g. <ogc:FeatureId fid="unsafe_point.12"/>
                 let fidNode = findXmlNode(response, "FeatureId");
                 resolve(fidNode ? parseFeatureId(fidNode.getAttribute("fid")) : null);
             },
@@ -249,7 +274,7 @@ function sendTransaction(xml) {
     });
 }
 
-// Sucht ein Element in der XML-Antwort, egal mit welchem Präfix (wfs:, ogc:, ...)
+// Finds an element in the XML response, no matter which prefix (wfs:, ogc:, ...)
 function findXmlNode(doc, tagName) {
     let nodes = doc.getElementsByTagNameNS("*", tagName);
     return nodes.length > 0 ? nodes[0] : null;
@@ -262,8 +287,9 @@ function parseFeatureId(fid) {
 }
 
 
-// ------- Platzhalter-Modus: im Browser zwischenspeichern -------
+// ------- Placeholder mode: store temporarily in the browser -------
 
+// Appends an entry to the list in localStorage
 function storePending(layer, properties) {
     let entry = {
         layer: layer,
@@ -281,7 +307,7 @@ function storePending(layer, properties) {
     }
 }
 
-// Zum Nachschauen in der Browser-Konsole
+// For checking in the browser console
 function getPendingData() {
     try {
         return JSON.parse(localStorage.getItem(PENDING_KEY)) || [];
@@ -291,9 +317,9 @@ function getPendingData() {
 }
 
 
-// ------- Hilfsfunktion -------
+// ------- Helper function (also used in app.js) -------
 
-// Sonderzeichen wie & < > würden das XML kaputt machen, darum ersetzen
+// Special characters like & < > would break the XML, so replace them
 function escapeXml(text) {
     return String(text)
         .replace(/&/g, "&amp;")

@@ -1,4 +1,23 @@
 <!DOCTYPE html>
+<!--
+=====================================================================
+index.html – Structure of the Safe Steps app (a single page)
+
+Contains all elements that are visible. The appearance is defined in
+css/style.css, the behaviour in js/app.js. All windows are part of the
+HTML from the start and are only shown and hidden by JavaScript
+(class «hidden»).
+
+Areas (from top to bottom):
+  Head               Libraries (Leaflet, jQuery, Font Awesome, fonts), own files
+  Map                Map, timer, messages, flag button
+  Bar                «Weg starten / Weg beenden» (start / end track) with trash button
+  Panel              «Anzeigeoptionen» (display options: switches, edit details, info)
+  Windows            «Meldung erfassen» (new report), welcome screen, dialog, info
+
+Order of the scripts: config.js → wfs.js → app.js (all with defer).
+=====================================================================
+-->
 <html lang="de">
 <head>
     <meta charset="UTF-8">
@@ -7,50 +26,62 @@
 
     <title>GTA project G1: Safe Steps</title>
 
+    <!-- Libraries: Leaflet (map), fonts, Font Awesome (icons) -->
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin=""/>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Anton&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css">
+
+    <!-- Own styles -->
     <link rel="stylesheet" href="css/style.css">
 
+    <!-- Libraries: jQuery, Leaflet -->
     <script src="https://code.jquery.com/jquery-3.7.1.min.js" crossorigin="anonymous"></script>
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin="" defer></script>
-    
+
+    <!-- Own scripts: settings → database access → app logic -->
     <script src="js/config.js" defer></script>
     <script src="js/wfs.js" defer></script>
     <script src="js/app.js" defer></script>
 </head>
 <body onload="onload()">
 
-<!-- Anzeige für den Username oben auf der Karte -->
+<!-- ======= Map ======= -->
+
+<!-- Username at the top left of the map -->
 <div id="topUsername" class="top-username hidden"></div>
 
 <div class="content" id="main">
     <div id="map"></div>
+
+    <!-- Timer and hint during the recording -->
     <div id="timer" class="timer hidden">00:00:00</div>
-<div id="trackHint" class="track-hint hidden" role="status">Bitte App &amp; Bildschirm anlassen</div>
+    <div id="trackHint" class="track-hint hidden" role="status">Bitte App &amp; Bildschirm anlassen</div>
+
+    <!-- Error messages (location) and short messages (toast) -->
     <div id="error-messages" class="error-messages"></div>
     <div id="toast" class="toast" role="status"></div>
 
+    <!-- Red flag button: new report -->
     <button id="fillInBtn" class="flag-btn" aria-label="Neue Meldung erfassen">
         <i class="fa-solid fa-flag"></i>
     </button>
 </div>
 
-<!-- Leiste «Weg starten / Weg beenden» -->
+<!-- ======= Bar «Weg starten / Weg beenden» (start / end track) ======= -->
 <div id="trackBar" class="track-bar">
     <span id="trackLabel" class="track-label">Weg starten:</span>
     <div class="track-bar-actions">
         <button type="button" id="trackBtn" class="track-btn">Los</button>
-        <!-- Mülleimer zum Verwerfen (nur bei aktiver Aufzeichnung sichtbar) -->
+        <!-- Trash button to discard (only visible while recording) -->
         <button type="button" id="discardBtn" class="trash-btn hidden" aria-label="Aufzeichnung verwerfen">
             <i class="fa-solid fa-trash"></i>
         </button>
     </div>
 </div>
 
-<!-- Panel «Anzeigeoptionen» -->
+<!-- ======= Panel «Anzeigeoptionen» (display options) ======= -->
 <div id="optionsSheet" class="sheet">
     <button type="button" id="sheetHandle" class="sheet-header" aria-expanded="false" aria-controls="sheetBody">
         <span class="sheet-grip"></span>
@@ -75,7 +106,7 @@
             <i class="fa-solid fa-user-pen"></i> Meine Angaben ändern
         </button>
 
-        <!-- NEU: Info-Knopf -->
+        <!-- Info button: opens the window «So funktioniert Safe Steps» (how it works) -->
         <button type="button" id="infoBtn" class="info-btn">
             <i class="info-icon">i</i> Wie funktioniert die App?
         </button>
@@ -86,7 +117,8 @@
         </footer>
     </div>
 </div>
-<!-- Fenster «Meldung erfassen» -->
+
+<!-- ======= Window «Meldung erfassen» (new report) ======= -->
 <div id="poiModal" class="modal hidden">
     <div class="modal-box">
         <div class="modal-top">
@@ -97,9 +129,9 @@
         </div>
 
         <h2 class="modal-title">Meldung erfassen</h2>
-        <!-- Speichert temporäre ID der laufenden Meldung -->
+        <!-- data-report-id: temporary ID of the report currently being edited -->
         <form id="fillInForm" data-report-id="">
-            <!-- Nur eine Kategorie wählbar (Radio-Buttons) → Spalte reason_category -->
+            <!-- Only one category can be selected (radio buttons) → column reason_category -->
             <div class="form-section last">
                 <span class="form-label">Kategorie:</span>
                 <label class="check-row"><input type="radio" name="category" value="verbale Belästigung"><span>Verbale Belästigung</span></label>
@@ -120,7 +152,7 @@
     </div>
 </div>
 
-<!-- Start-Bildschirm -->
+<!-- ======= Welcome screen (user details + privacy) ======= -->
 <div id="onboarding" class="modal onboarding-modal hidden" role="dialog" aria-modal="true">
     <div class="modal-box">
         <div class="modal-top">
@@ -152,7 +184,7 @@
                 </select>
             </div>
 
-            <!-- Alter als ganze Zahl → Spalte age (integer) -->
+            <!-- Age as a whole number → column age (integer) -->
             <div class="form-section">
                 <label for="age" class="form-label">Alter:</label>
                 <input type="number" id="age" name="age" class="form-field" min="10" max="110" step="1"
@@ -181,7 +213,7 @@
     </div>
 </div>
 
-<!-- Dialogfenster -->
+<!-- ======= Dialog window (replaces alert/confirm, see showDialog in app.js) ======= -->
 <div id="dialog" class="modal dialog-modal hidden" role="dialog" aria-modal="true">
     <div class="modal-box dialog-box">
         <h2 id="dialogTitle" class="modal-title"></h2>
@@ -192,7 +224,8 @@
         </div>
     </div>
 </div>
-<!-- Fenster «Bedienungsanleitung (Info)» -->
+
+<!-- ======= Window «So funktioniert Safe Steps» (how it works / info) ======= -->
 <div id="infoModal" class="modal hidden">
     <div class="modal-box">
         <div class="modal-top">
@@ -203,7 +236,7 @@
         </div>
 
         <h2 class="modal-title" style="color: var(--navy); border-color: var(--navy);">So funktioniert Safe Steps</h2>
-        
+
         <div class="form-section last" style="font-size: 15px; line-height: 1.5; color: #222;">
             <p><strong>1. Weg aufzeichnen:</strong><br>Drücke auf «Los», um deinen Heimweg aufzuzeichnen. Die Aufzeichnung stoppt automatisch, wenn du länger als 30 Minuten am selben Ort bleibst.</p>
             <p><strong>2. Orte melden:</strong><br>Fühlst du dich unsicher? Tippe auf die rote Fahne. Der Ort wird markiert.</p>
@@ -213,4 +246,4 @@
     </div>
 </div>
 </body>
-</html>
+</html>
