@@ -13,7 +13,8 @@ Areas (from top to bottom):
   Map                Map, timer, messages, flag button
   Bar                «Weg starten / Weg beenden» (start / end track) with trash button
   Panel              «Anzeigeoptionen» (display options: switches, edit details, info)
-  Windows            «Meldung erfassen» (new report), welcome screen, dialog, info
+  Windows            «Meldung erfassen» (new report), welcome screen, dialog, info,
+                     «Dein Weg im Vergleich» (route comparison after «Stop», WMS)
 
 Order of the scripts: config.js → wfs.js → app.js (all with defer).
 =====================================================================
@@ -243,6 +244,32 @@ Order of the scripts: config.js → wfs.js → app.js (all with defer).
             <p><strong>3. Später ausfüllen:</strong><br>Du kannst die Meldung sofort abschicken oder das Fenster schliessen und die Details später in Ruhe ergänzen (leere Fahne).</p>
             <p><strong>4. Weg beenden:</strong><br>Tippe auf «Stop», um den Weg zu speichern, oder auf den blauen Mülleimer, um ihn ohne Speichern zu verwerfen.</p>
         </div>
+    </div>
+</div>
+
+<!-- ======= Window «Dein Weg im Vergleich» (route comparison after «Stop», see openRouteModal in app.js) ======= -->
+<div id="routeModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-box route-box">
+        <div class="modal-top">
+            <i class="fa-solid fa-route modal-flag"></i>
+            <button type="button" id="closeRouteModalBtn" class="close-btn" aria-label="Schliessen">
+                <i class="fa-solid fa-xmark"></i>
+            </button>
+        </div>
+
+        <h2 class="modal-title">Dein Weg im Vergleich</h2>
+
+        <!-- Small map: swisstopo base map + WMS image of the GeoServer (filled by openRouteModal) -->
+        <div id="routeMap" class="route-map"></div>
+
+        <!-- Legend: same colours as the GeoServer styles in docs/sld/ -->
+        <div class="route-legend">
+            <div class="legend-row"><span class="legend-line actual"></span>Aufgezeichneter Weg</div>
+            <div class="legend-row"><span class="legend-line matched"></span>Weg auf dem Wegnetz</div>
+            <div class="legend-row"><span class="legend-line shortest"></span>Kürzester Weg</div>
+        </div>
+
+        <button type="button" id="routeModalOk" class="btn-send">Schliessen</button>
     </div>
 </div>
 </body>

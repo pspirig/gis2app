@@ -4,7 +4,8 @@
 // Controls everything the user sees and does: map with location, reports
 // of unsafe places, recording of the way home, welcome screen and the
 // «Anzeigeoptionen» (display options) panel. Data is saved via wfs.js
-// (GeoServer); after «Stop» the Flask backend is triggered (config.js).
+// (GeoServer); after «Stop» the Flask backend is triggered (config.js) and
+// the result is shown on a small map (WMS of the GeoServer).
 // Loaded as the last file (see index.html), entry point: onload().
 //
 // Sections and functions:
@@ -21,8 +22,9 @@
 //                               updateTimer, setTrackUi, showTrackHint, hideTrackHint,
 //                               requestWakeLock, releaseWakeLock
 //   Backup in the browser       saveTrack, clearSavedTrack, restoreTrack
-//   Backend (map matching)      backendEnabled, requestMapMatching,
+//   Backend (map matching)      backendEnabled, requestMapMatching, hasRouteResult,
 //                               routeFeedbackText, showRouteFeedback
+//   Result map (WMS)            openRouteModal, closeRouteModal
 //   Welcome screen / profile    initOnboarding, openOnboarding, submitOnboarding,
 //                               updateUsernameDisplay, loadProfile, saveProfile
 //   Display options panel       initOptionsSheet, setSheetOpen, showLayer
@@ -33,6 +35,11 @@
 // ------- Settings and state -------
 
 let map;
+
+// Small map in the window «Dein Weg im Vergleich» (route comparison),
+// created the first time the window is opened (see openRouteModal)
+let routeMap = null;
+let routeLayer = null;  // WMS layer with the three lines of one track
 
 // Everything the app keeps track of while running
 let appState = {
@@ -76,6 +83,9 @@ let appState = {
     trackReports: []
 };
 
+// Base map: grey national map of swisstopo (WMTS), used on both maps
+const BASEMAP_URL = 'https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.pixelkarte-grau/default/current/3857/{z}/{x}/{y}.jpeg';
+
 // Location query
 let geoOptions = { enableHighAccuracy: true, maximumAge: 15000, timeout: 12000 };
 
@@ -117,7 +127,7 @@ function onload() {
     appState.track = L.layerGroup();
     appState.pastTracks = L.layerGroup();
 
-    L.tileLayer('https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.pixelkarte-grau/default/current/3857/{z}/{x}/{y}.jpeg', { maxZoom: 19 }).addTo(map);
+    L.tileLayer(BASEMAP_URL, { maxZoom: 19 }).addTo(map);
 
     map.addLayer(appState.pastTracks);
     map.addLayer(appState.track);
@@ -130,6 +140,9 @@ function onload() {
     $("#fillInBtn").on("click", initNewReport);
     $("#closeModalBtn").on("click", closeModal); // closing does NOT discard the report (flag stays empty)
     $("#fillInForm").on("submit", e => { e.preventDefault(); saveModalReport(); });
+
+    // Window «Dein Weg im Vergleich» (route comparison after «Stop»): X and «Schliessen»
+    $("#closeRouteModalBtn, #routeModalOk").on("click", closeRouteModal);
 
     initOptionsSheet();
     initTrackBar();
@@ -433,6 +446,7 @@ async function attemptStopTracking() {
 
 // End the recording: compute the distance, save the track, save the reports with
 // track_id, trigger map matching in the backend and show the result
+// (first as text in the «Weg beendet» window, then as a map, see openRouteModal)
 function stopTracking() {
     appState.tracking = false;
     clearInterval(appState.timerInterval);
@@ -452,8 +466,12 @@ function stopTracking() {
         if (points[i].seg === points[i - 1].seg) distance += map.distance([points[i - 1].lat, points[i - 1].lng], [points[i].lat, points[i].lng]);
     }
 
+    // Extent of the track: the result map zooms to it (see openRouteModal)
+    let bounds = L.latLngBounds(points.map(p => [p.lat, p.lng]));
+
     let summary = "Dauer: " + $("#timer").text() + "\nDistanz: " + Math.round(distance) + " m";
-    showDialog({ title: "Weg beendet", text: summary + (backendEnabled() ? "\n\nUmweg wird berechnet …" : "") });
+    // Promise: resolved as soon as the user closes the «Weg beendet» window
+    let dialogClosed = showDialog({ title: "Weg beendet", text: summary + (backendEnabled() ? "\n\nUmweg wird berechnet …" : "") });
 
     dbInsertTrack({
         userId: appState.user ? appState.user.user_id : null,
@@ -462,7 +480,16 @@ function stopTracking() {
     })
         .then(r => {
             flushTrackReports(r.id);                         // track saved → reports with its ID
-            if (r.id !== null) requestMapMatching(r.id).then(res => { if (backendEnabled()) showRouteFeedback(res, summary); });
+            if (r.id !== null) {
+                let result = requestMapMatching(r.id);
+                result.then(res => { if (backendEnabled()) showRouteFeedback(res, summary); });
+
+                // Result map: only when the window is closed AND the backend is done.
+                // Not if a new recording has already been started in the meantime.
+                Promise.all([dialogClosed, result]).then(([, res]) => {
+                    if (hasRouteResult(res) && !appState.tracking) openRouteModal(r.id, bounds);
+                });
+            }
             else if (backendEnabled()) showRouteFeedback(null, summary);
             loadPastTracks();                                // show the new track right away among the past ones
         })
@@ -691,6 +718,11 @@ function requestMapMatching(trackId) {
     });
 }
 
+// Did the backend compute a shortest path for the track (needed for the result map)?
+function hasRouteResult(res) {
+    return !!res && res.status === "ok" && res.circuity_ratio !== undefined;
+}
+
 // Text of the feedback for the user
 function routeFeedbackText(res) {
     // 422 = track could not be matched to the network (too short, too few or inaccurate GPS points)
@@ -703,11 +735,57 @@ function routeFeedbackText(res) {
 }
 
 // Shows the result in the «Weg beendet» window if it is still open, otherwise as a toast at the bottom.
+// If there is a result map, the window points to it (it opens after «OK»).
 function showRouteFeedback(res, summary) {
     let text = routeFeedbackText(res);
     let dialogOpen = !$("#dialog").hasClass("hidden") && $("#dialogTitle").text() === "Weg beendet";
-    if (dialogOpen) $("#dialogText").text(summary + "\n\n" + text);
+    if (dialogOpen) $("#dialogText").text(summary + "\n\n" + text + (hasRouteResult(res) ? "\n\nNach «OK» siehst du deinen Weg auf der Karte." : ""));
     else showToast(text, 8000);
+}
+
+
+// ------- Result map: window «Dein Weg im Vergleich» (route comparison, WMS) -------
+
+// Opens the window with a small map of ONE track: recorded track, map-matched track
+// and shortest path. The GeoServer draws all three layers into one image (WMS GetMap,
+// address and styles in config.js → WMS_CONFIG). CQL_FILTER restricts each layer to
+// this track (one filter per layer, separated by «;»).
+// bounds: extent of the recorded track, the map zooms to it.
+function openRouteModal(trackId, bounds) {
+    $("#routeModal").removeClass("hidden");
+
+    // Create the small map only the first time, then reuse it
+    if (!routeMap) {
+        routeMap = L.map('routeMap', { attributionControl: false });
+        L.tileLayer(BASEMAP_URL, { maxZoom: 19 }).addTo(routeMap);
+    }
+
+    // Replace the lines of the previous track
+    if (routeLayer) routeMap.removeLayer(routeLayer);
+    let ws = WFS_CONFIG.workspace, layers = WFS_CONFIG.layers, styles = WMS_CONFIG.styles;
+    let filter = "track_id=" + parseInt(trackId, 10);
+    routeLayer = L.tileLayer.wms(WMS_CONFIG.url, {
+        // Order = drawing order: shortest path at the bottom, recorded track on top
+        layers: [layers.shortestPath, layers.matchedTrack, layers.track].map(name => ws + ":" + name).join(","),
+        styles: [styles.shortest, styles.matched, styles.actual].join(","),
+        CQL_FILTER: [filter, filter, filter].join(";"),
+        format: "image/png",
+        transparent: true,
+        version: "1.1.1",
+        maxZoom: 19
+    }).addTo(routeMap);
+
+    // The window was hidden until now → Leaflet has to recalculate the map size
+    // before it can zoom to the track
+    setTimeout(() => {
+        routeMap.invalidateSize();
+        routeMap.fitBounds(bounds, { padding: [20, 20], maxZoom: 18 });
+    }, 50);
+}
+
+// Close the window (the main map is not changed)
+function closeRouteModal() {
+    $("#routeModal").addClass("hidden");
 }
 
 

@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+=====================================================================
+safesteps_actual.sld – GeoServer style: recorded track (actual_track): thin grey line
+
+Used by the window «Dein Weg im Vergleich» (result map after «Stop»),
+see openRouteModal in frontend/js/app.js and WMS_CONFIG in config.js.
+Upload in the GeoServer: «Styles» → «Add a new style», workspace
+GTA26_project, name safesteps_actual.
+
+The three styles are drawn on top of each other (shortest path at the
+bottom, recorded track on top). The widths are staggered so that the
+lines below stay visible where they overlap.
+The legend in style.css (.legend-line) uses the same colours.
+=====================================================================
+-->
+<StyledLayerDescriptor version="1.0.0"
+    xmlns="http://www.opengis.net/sld"
+    xmlns:ogc="http://www.opengis.net/ogc"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.opengis.net/sld http://schemas.opengis.net/sld/1.0.0/StyledLayerDescriptor.xsd">
+  <NamedLayer>
+    <Name>safesteps_actual</Name>
+    <UserStyle>
+      <Title>Safe Steps – recorded track (actual_track): thin grey line</Title>
+      <FeatureTypeStyle>
+        <Rule>
+          <LineSymbolizer>
+            <Stroke>
+              <CssParameter name="stroke">#5f6b80</CssParameter>
+              <CssParameter name="stroke-width">2</CssParameter>
+              <CssParameter name="stroke-linecap">round</CssParameter>
+              <CssParameter name="stroke-linejoin">round</CssParameter>
+            </Stroke>
+          </LineSymbolizer>
+        </Rule>
+      </FeatureTypeStyle>
+    </UserStyle>
+  </NamedLayer>
+</StyledLayerDescriptor>

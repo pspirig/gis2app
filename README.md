@@ -31,7 +31,7 @@ Group: Paula Spirig, Finian Bedö, Laurin Hegi, Nico Durisch
  ┌──────────────┐   WFS-T (Insert)    ┌───────────┐        ┌───────────────────────────┐
  │  Frontend    │ ──────────────────▶ │ GeoServer │ ─────▶ │ PostGIS (schema gta26_g1) │
  │  (web app)   │ ◀────────────────── │           │        │  user, unsafe_point,      │
- │              │   WFS (GetFeature)  └───────────┘        │  actual_track             │
+ │              │ WFS GetFeature, WMS └───────────┘        │  actual_track             │
  │              │                                          │                           │
  │              │   after «Stop»:     ┌───────────┐        │  matched_track,           │
  │              │ ──────────────────▶ │  Backend  │ ─────▶ │  shortest_path,           │
@@ -87,9 +87,14 @@ gis2app/
 │   ├── results_unsafepoints_per_track.csv    Output: values per track (unsafe points)
 │   └── results_restaurants_summary.csv       Output: key figures + Wilcoxon test (restaurants)
 │
-└── docs/sql/                     SQL to set up the database (once, in pgAdmin)
-    ├── ids_automatisch.sql       Let the database assign IDs automatically
-    └── matched_track.sql         Create the table matched_track
+└── docs/
+    ├── sql/                      SQL to set up the database (once, in pgAdmin)
+    │   ├── ids_automatisch.sql   Let the database assign IDs automatically
+    │   └── matched_track.sql     Create the table matched_track
+    └── sld/                      GeoServer styles for the result map after «Stop» (WMS)
+        ├── safesteps_actual.sld      Recorded track: thin grey line
+        ├── safesteps_matched.sld     Map-matched track: blue line
+        └── safesteps_shortest.sld    Shortest path: wide orange dashed line
 ```
 
 Every code file starts with a header that explains what happens in the file and briefly lists
@@ -108,6 +113,8 @@ all functions. The details are there; this README only gives the overview.
 | Change the instructions («So funktioniert Safe Steps») | `frontend/index.html` | Window «Info» |
 | Change the GPS filter, auto-stop (30 min), gap detection | `frontend/js/app.js` | Section «Settings and state» |
 | Change the detour feedback text after «Stop» | `frontend/js/app.js` | `routeFeedbackText()` |
+| Change the result map after «Stop» (WMS address, style names) | `frontend/js/config.js` | `WMS_CONFIG` |
+| Change the colours of the result map | `docs/sld/*.sld` (upload again) + `frontend/css/style.css` | Legend `.legend-line` |
 | See which fields are saved to which column | `frontend/js/wfs.js` | `dbInsertUser/Report/Track()` |
 | Change colours, sizes, layout | `frontend/css/style.css` | Variables in `:root` at the top |
 | Change the GPS accuracy / map matching parameters | `backend/map_matching.py` | Section «Settings» |
@@ -161,6 +168,14 @@ Good to know:
 Run in pgAdmin → Query Tool:
 1. `docs/sql/ids_automatisch.sql` (instructions in the file)
 2. `docs/sql/matched_track.sql`
+
+### GeoServer styles (once)
+
+The result map after «Stop» (window «Dein Weg im Vergleich») loads the layers `actual_track`,
+`matched_track` and `shortest_path` via WMS with their own styles:
+1. In the GeoServer under «Styles» → «Add a new style»: workspace `GTA26_project`, format SLD,
+   upload each file from `docs/sld/`. The style names must match `WMS_CONFIG.styles` in `config.js`.
+2. The layers do not need these styles as default style: the app requests them by name.
 
 ### Frontend
 
@@ -253,3 +268,5 @@ messages, categories) and the messages from the backend and scripts are in Germa
 - If a user was created while the database was not reachable, they have no `user_id`.
   Their reports and tracks then have `user_id = NULL`.
 - Round trips (start = destination) have no shortest path and therefore no circuity ratio.
+- The result map (window «Dein Weg im Vergleich») is only shown right after «Stop», not for
+  past tracks.

@@ -7,6 +7,7 @@
 //
 // Contents:
 //   WFS_CONFIG      GeoServer (WFS-T): saving and loading reports, tracks, users
+//   WMS_CONFIG      GeoServer (WMS): result map of a track after «Stop»
 //   BACKEND_CONFIG  Flask backend: map matching and shortest path after «Stop»
 // =====================================================================
 
@@ -37,11 +38,35 @@ const WFS_CONFIG = {
         user: "user",
         report: "unsafe_point",
         track: "actual_track",
-        matchedTrack: "matched_track"  // filled by the backend, only for display
+        matchedTrack: "matched_track", // filled by the backend, only for display (WMS)
+        shortestPath: "shortest_path"  // filled by the backend, only for display (WMS)
     },
 
     // Coordinate system of the geometries we send (longitude/latitude from GPS)
     srsName: "http://www.opengis.net/gml/srs/epsg.xml#4326"
+};
+
+
+// ------- GeoServer / WMS (result map after «Stop») -------
+//
+// After «Stop», the window «Dein Weg im Vergleich» (route comparison) shows the
+// recorded track, the map-matched track and the shortest path of this one track.
+// The GeoServer draws the three layers (names see WFS_CONFIG.layers) into one
+// image (WMS GetMap), see openRouteModal in app.js.
+//
+// The styles must exist in the GeoServer (workspace GTA26_project):
+// upload the files in docs/sld/ under «Styles» → «Add a new style».
+
+const WMS_CONFIG = {
+    // WMS address of the GeoServer (same workspace as the WFS)
+    url: "https://baug-ikg-gis-01.ethz.ch:8443/geoserver/GTA26_project/wms",
+
+    // Names of the styles in the GeoServer (one per layer, see docs/sld/)
+    styles: {
+        actual: "safesteps_actual",     // recorded track: thin grey line
+        matched: "safesteps_matched",   // map-matched track: blue line
+        shortest: "safesteps_shortest"  // shortest path: wide orange dashed line
+    }
 };
 
 
