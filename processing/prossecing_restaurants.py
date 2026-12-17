@@ -1,41 +1,42 @@
 """
-prossecing_restaurants.py – Counting-Algorithmus 2: Restaurants entlang der Wege
+prossecing_restaurants.py – Counting algorithm 2: restaurants along the tracks
 
-Für jeden Weg, der gematcht ist UND einen kürzesten Weg hat, wird gezählt,
-wie viele Gastwirtschaftsbetriebe innerhalb von BUFFER_M Metern liegen –
-einmal entlang des tatsächlichen (gematchten) Wegs, einmal entlang des
-kürzesten Wegs.
+For every track that is matched AND has a shortest path, this script counts
+how many food and beverage establishments lie within BUFFER_M metres –
+once along the actual (matched) track, once along the shortest path.
 
-Weil der tatsächliche Weg meist länger ist, erfasst sein Buffer schon rein
-zufällig mehr Betriebe. Darum wird die Dichte (Betriebe pro km) verwendet.
+Because the actual track is usually longer, its buffer captures more
+establishments purely by chance. That is why the density (establishments
+per km) is used.
 
-Ablauf:
-  1. Restaurants aus dem GeoPackage lesen (EPSG:2056), alle Betriebsarten,
-     kein Filter nach Öffnungszeiten
-  2. Gematchte und kürzeste Wege aus der Datenbank lesen (-> EPSG:2056)
-  3. Beide Wege mit BUFFER_M puffern
-  4. Betriebe im Buffer zählen (Spatial Join), jeder Betrieb max. 1x pro Weg
-  5. Pro Weg: Betriebe pro km in routeanalysis schreiben (UPDATE der Zeile,
-     die shortest_path.py angelegt hat)
-  6. Über alle Wege: Kennzahlen und Wilcoxon-Test in eine CSV schreiben
+Steps:
+  1. Read the restaurants from the GeoPackage (EPSG:2056), all types of
+     establishment, no filter by opening hours
+  2. Read matched tracks and shortest paths from the database (-> EPSG:2056)
+  3. Buffer both lines with BUFFER_M
+  4. Count the establishments in the buffer (spatial join), each one at most
+     once per track
+  5. Per track: write establishments per km to routeanalysis (UPDATE of the
+     row created by shortest_path.py)
+  6. Across all tracks: write key figures and a Wilcoxon test to a CSV
 
-Das Skript rechnet immer ALLE Wege neu. Es kann also beliebig oft
-ausgeführt werden, z. B. nachdem neue Wege dazugekommen sind.
+The script always recomputes ALL tracks. It can therefore be run as often
+as needed, e.g. after new tracks have been added.
 
-Eingabe:  gastwirtschaftsbetriebe_zuerich.gpkg, Datenbank (matched_track, shortest_path)
-Ausgabe:  routeanalysis.gastro_exposure_*, results_restaurants_summary.csv
+Input:   gastwirtschaftsbetriebe_zuerich.gpkg, database (matched_track, shortest_path)
+Output:  routeanalysis.gastro_exposure_*, results_restaurants_summary.csv
 
-Funktionen:
-  load_restaurants()                   Gastwirtschaftsbetriebe aus dem GeoPackage lesen
-  load_routes()                        Gematchte und kürzeste Wege aus der DB lesen
-  density_in_buffer(routes, rest.)     Betriebe pro km im Buffer, pro Weg
-  compute_exposure()                   Dichte für beide Wege und Differenz, pro Weg
-  save_to_db(result)                   Werte pro Weg in routeanalysis schreiben
-  wilcoxon_test(diff)                  Gepaarter Wilcoxon-Test auf die Differenzen
-  summarize(result)                    Kennzahlen über alle Wege als Tabelle
-  main()                               Ganzer Ablauf
+Functions:
+  load_restaurants()                   Read the establishments from the GeoPackage
+  load_routes()                        Read matched tracks and shortest paths from the DB
+  density_in_buffer(routes, rest.)     Establishments per km in the buffer, per track
+  compute_exposure()                   Density for both lines and difference, per track
+  save_to_db(result)                   Write the values per track to routeanalysis
+  wilcoxon_test(diff)                  Paired Wilcoxon test on the differences
+  summarize(result)                    Key figures across all tracks as a table
+  main()                               Whole procedure
 
-Starten (im Ordner processing/):
+Start (in the folder processing/):
     python prossecing_restaurants.py
 """
 import os
@@ -46,38 +47,38 @@ import geopandas as gpd
 import pandas as pd
 from scipy.stats import wilcoxon
 
-# db.py aus dem Backend wiederverwenden (Login-Daten nur an einer Stelle)
+# Reuse db.py from the backend (login data in one place only)
 HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.dirname(HERE)          # Projektordner gis2app/
-sys.path.insert(0, ROOT)              # damit «backend» gefunden wird, egal wie gestartet
+ROOT = os.path.dirname(HERE)          # project folder gis2app/
+sys.path.insert(0, ROOT)              # so that «backend» is found, no matter how the script is started
 from backend.db import read_sql, execute
 
-# ------- Einstellungen -------
+# ------- Settings -------
 
 SCHEMA = "gta26_g1"
-CRS_METRIC = "EPSG:2056"   # LV95, Meter
-BUFFER_M = 25              # m: Abstand Weg -> Betrieb
-MIN_TRACKS_FOR_TEST = 10   # ab so vielen Wegen wird der Wilcoxon-Test gerechnet
+CRS_METRIC = "EPSG:2056"   # LV95, metres
+BUFFER_M = 25              # m: distance track -> establishment
+MIN_TRACKS_FOR_TEST = 10   # the Wilcoxon test is computed from this many tracks on
 
 GPKG_FILE = os.path.join(HERE, "gastwirtschaftsbetriebe_zuerich.gpkg")
 GPKG_LAYER = "stp.gastwirtschaftsbetriebe"
 SUMMARY_CSV = os.path.join(HERE, "results_restaurants_summary.csv")
 
 
-# ------- Daten laden -------
+# ------- Load data -------
 
 def load_restaurants():
-    """Liest alle Gastwirtschaftsbetriebe (Punkte, EPSG:2056)."""
+    """Reads all food and beverage establishments (points, EPSG:2056)."""
     gdf = gpd.read_file(GPKG_FILE, layer=GPKG_LAYER)
-    gdf = gdf.to_crs(CRS_METRIC)  # ist schon 2056, schadet aber nicht
+    gdf = gdf.to_crs(CRS_METRIC)  # already 2056, but does no harm
     return gdf[["geometry"]]
 
 
 def load_routes():
-    """Liest pro Weg den gematchten und den kürzesten Weg (beide in EPSG:2056).
-    Nur Wege, für die beides existiert (INNER JOIN).
-    ST_SetSRID, weil die Spalten den allgemeinen Typ geometry haben und die
-    SRID nicht bei allen Einträgen gesetzt sein muss. Die App speichert immer 4326."""
+    """Reads the matched track and the shortest path per track (both in EPSG:2056).
+    Only tracks for which both exist (INNER JOIN).
+    ST_SetSRID, because the columns have the generic type geometry and the
+    SRID does not have to be set for every entry. The app always stores 4326."""
     query = f"""
         SELECT m.track_id,
                ST_AsText(ST_Transform(ST_SetSRID(m.geometry, 4326), 2056)) AS matched_wkt,
@@ -97,13 +98,13 @@ def load_routes():
     return matched, shortest
 
 
-# ------- Zählen -------
+# ------- Counting -------
 
 def density_in_buffer(routes, restaurants):
-    """Gibt pro Weg die Anzahl Betriebe pro km im Buffer zurück (Series, Index = track_id).
+    """Returns the number of establishments per km in the buffer per track (Series, index = track_id).
 
-    Der Buffer ist EINE Fläche pro Weg: Läuft jemand zweimal an demselben
-    Restaurant vorbei, wird es trotzdem nur einmal gezählt.
+    The buffer is ONE area per track: if someone walks past the same
+    restaurant twice, it is still counted only once.
     """
     buffers = routes[["track_id"]].copy()
     buffers["length_m"] = routes.geometry.length
@@ -119,11 +120,11 @@ def density_in_buffer(routes, restaurants):
 
 
 def compute_exposure():
-    """Betriebe pro km für den tatsächlichen und den kürzesten Weg, pro track_id."""
+    """Establishments per km for the actual track and the shortest path, per track_id."""
     restaurants = load_restaurants()
     matched, shortest = load_routes()
 
-    # Wege ohne Länge (defekte Geometrie) auslassen -> sonst Division durch 0
+    # Skip tracks without length (broken geometry) -> otherwise division by 0
     ok = (matched.geometry.length > 0) & (shortest.geometry.length > 0)
     matched, shortest = matched[ok], shortest[ok]
 
@@ -131,18 +132,18 @@ def compute_exposure():
         "actual": density_in_buffer(matched, restaurants),
         "shortest": density_in_buffer(shortest, restaurants),
     })
-    # > 0 heisst: der gelaufene Weg führt an mehr Betrieben pro km vorbei
+    # > 0 means: the walked track passes more establishments per km
     result["diff"] = result["actual"] - result["shortest"]
     result.index.name = "track_id"
     return result.reset_index()
 
 
-# ------- Pro Weg: in die Datenbank -------
+# ------- Per track: into the database -------
 
 def save_to_db(result):
-    """Schreibt die Gastro-Exposure (Betriebe pro km) in routeanalysis.
-    Die Zeile pro Weg existiert schon (angelegt von shortest_path.py),
-    hier werden nur die drei Gastro-Spalten ergänzt."""
+    """Writes the gastro exposure (establishments per km) to routeanalysis.
+    The row per track already exists (created by shortest_path.py);
+    only the three gastro columns are filled in here."""
     for row in result.itertuples(index=False):
         execute(
             f"""
@@ -161,22 +162,22 @@ def save_to_db(result):
         )
 
 
-# ------- Über alle Wege: Kennzahlen in die CSV -------
+# ------- Across all tracks: key figures into the CSV -------
 
 def wilcoxon_test(diff):
-    """Gepaarter Wilcoxon-Vorzeichen-Rang-Test auf die Differenzen.
-    H0: Kein Unterschied zwischen tatsächlichem und kürzestem Weg.
-    Gibt (Statistik, p-Wert, Bemerkung) zurück."""
+    """Paired Wilcoxon signed-rank test on the differences.
+    H0: no difference between actual track and shortest path.
+    Returns (statistic, p-value, remark)."""
     if len(diff) < MIN_TRACKS_FOR_TEST:
         return None, None, f"zu wenige Wege für den Test (< {MIN_TRACKS_FOR_TEST})"
     if (diff == 0).all():
         return None, None, "alle Differenzen sind 0"
-    stat, p = wilcoxon(diff)  # Differenzen = 0 werden ausgelassen (Standard)
+    stat, p = wilcoxon(diff)  # differences = 0 are left out (default)
     return float(stat), float(p), ""
 
 
 def summarize(result):
-    """Kennzahlen über alle Wege als Tabelle (Spalten: kennzahl, wert)."""
+    """Key figures across all tracks as a table (columns: kennzahl, wert)."""
     stat, p, note = wilcoxon_test(result["diff"])
     rows = [
         ("berechnet_am", datetime.now().strftime("%Y-%m-%d %H:%M")),
@@ -198,10 +199,10 @@ def summarize(result):
     return pd.DataFrame(rows, columns=["kennzahl", "wert"])
 
 
-# ------- Ablauf -------
+# ------- Procedure -------
 
 def main():
-    """Ganzer Ablauf: zählen, in die Datenbank schreiben, Kennzahlen in die CSV."""
+    """Whole procedure: count, write to the database, write key figures to the CSV."""
     result = compute_exposure()
     if result.empty:
         print("Keine Wege mit gematchtem UND kürzestem Weg gefunden.")

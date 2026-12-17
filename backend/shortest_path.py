@@ -1,27 +1,27 @@
 """
-shortest_path.py – Kürzester Weg und Circuity Ratio
+shortest_path.py – Shortest path and circuity ratio
 
-Wird direkt nach dem Map-Matching aufgerufen (siehe app.py, /map_match/<track_id>).
-Was nur von diesem einen Weg abhängt, wird sofort gerechnet und gespeichert.
-Die Bereinigung der Daten und die Auswertung über alle Wege passieren später
-in einem separaten Notebook.
+Called right after map matching (see app.py, /map_match/<track_id>).
+Everything that depends only on this one track is computed and stored right away.
+Data cleaning and the evaluation across all tracks happen later
+in the scripts in processing/.
 
-Ablauf von compute_shortest_path(track_id):
-  1. Gematchten Weg aus matched_track lesen (geschrieben von map_matching.py)
-  2. Start und Ziel = erster und letzter Netzknoten des gematchten Wegs
-     (nicht das rohe GPS → beide Linien liegen auf demselben Netz)
-  3. Kürzesten Weg auf demselben OSM-Fussnetz berechnen
-  4. Circuity Ratio = Länge(matched) / Länge(shortest)
-  5. In shortest_path und routeanalysis speichern (alte Einträge des Wegs werden ersetzt)
+Steps of compute_shortest_path(track_id):
+  1. Read the matched track from matched_track (written by map_matching.py)
+  2. Start and destination = first and last network node of the matched track
+     (not the raw GPS → both lines lie on the same network)
+  3. Compute the shortest path on the same OSM footpath network
+  4. Circuity ratio = length(matched) / length(shortest)
+  5. Store in shortest_path and routeanalysis (old entries of the track are replaced)
 
-Es werden nur bestehende Tabellen und Spalten verwendet – die Datenbank muss nicht angepasst werden.
+Only existing tables and columns are used – the database does not need to be changed.
 
-Funktionen:
-  load_matched_line(track_id)       Gematchten Weg lesen (→ EPSG:2056)
-  nearest_node(G, x, y)             Nächster Netzknoten zu einem Punkt
-  shortest_path_line(G, start, end) Kürzester Weg auf dem Netz als LineString
-  compute_shortest_path(track_id)   Ganzer Ablauf für einen Weg (wird von app.py aufgerufen)
-  save_results(...)                 In shortest_path und routeanalysis schreiben
+Functions:
+  load_matched_line(track_id)       Read the matched track (→ EPSG:2056)
+  nearest_node(G, x, y)             Network node closest to a point
+  shortest_path_line(G, start, end) Shortest path on the network as a LineString
+  compute_shortest_path(track_id)   Whole procedure for one track (called by app.py)
+  save_results(...)                 Write to shortest_path and routeanalysis
 """
 import geopandas as gpd
 import networkx as nx
@@ -33,10 +33,10 @@ import map_matching
 from map_matching import SCHEMA, CRS_WGS84, CRS_METRIC
 
 
-# ------- Gematchten Weg lesen -------
+# ------- Read the matched track -------
 
 def load_matched_line(track_id):
-    """Liest den gematchten Weg aus matched_track (EPSG:4326) und gibt ihn in EPSG:2056 (Meter) zurück."""
+    """Reads the matched track from matched_track (EPSG:4326) and returns it in EPSG:2056 (metres)."""
     df = db.read_sql(
         f"SELECT ST_AsText(geometry) AS wkt FROM {SCHEMA}.matched_track WHERE track_id = %(track_id)s",
         params={"track_id": track_id},
@@ -47,18 +47,18 @@ def load_matched_line(track_id):
     return gpd.GeoSeries([line], crs=CRS_WGS84).to_crs(CRS_METRIC).iloc[0]
 
 
-# ------- Kürzester Weg auf dem Netz -------
+# ------- Shortest path on the network -------
 
 def nearest_node(G, x, y):
-    """Knoten im Graphen, der am nächsten bei (x, y) liegt (EPSG:2056).
-    Start und Ziel des gematchten Wegs sind selbst Netzknoten → Abstand 0."""
+    """Node in the graph closest to (x, y) (EPSG:2056).
+    Start and destination of the matched track are network nodes themselves → distance 0."""
     return min(G.nodes, key=lambda n: (G.nodes[n]["x"] - x) ** 2 + (G.nodes[n]["y"] - y) ** 2)
 
 
 def shortest_path_line(G, start_xy, end_xy):
-    """Kürzester Weg auf dem Netz G zwischen den Knoten bei start_xy und end_xy.
-    Rückgabe: LineString in EPSG:2056."""
-    Gu = G.to_undirected()  # zu Fuss in beide Richtungen begehbar (wie beim Matching)
+    """Shortest path on network G between the nodes at start_xy and end_xy.
+    Returns: LineString in EPSG:2056."""
+    Gu = G.to_undirected()  # walkable in both directions (as in the matching)
     start = nearest_node(Gu, *start_xy)
     end = nearest_node(Gu, *end_xy)
     if start == end:
@@ -70,19 +70,19 @@ def shortest_path_line(G, start_xy, end_xy):
     return LineString([(Gu.nodes[n]["x"], Gu.nodes[n]["y"]) for n in nodes])
 
 
-# ------- Ablauf für einen Weg -------
+# ------- Procedure for one track -------
 
 def compute_shortest_path(track_id):
-    """Berechnet kürzesten Weg und Circuity Ratio für einen gematchten Weg,
-    speichert beides und gibt eine Zusammenfassung zurück."""
+    """Computes the shortest path and circuity ratio for a matched track,
+    stores both and returns a summary."""
     matched_line = load_matched_line(track_id)
 
-    # Dasselbe Netz wie beim Matching (Ausschnitt rund um den Weg)
+    # Same network as for the matching (section around the track)
     G = map_matching.graph_around(matched_line)
     sp_line = shortest_path_line(G, matched_line.coords[0], matched_line.coords[-1])
 
-    # Beide Längen gleich gemessen: gerade Stücke zwischen Netzknoten, in Metern
-    # → wirklich vergleichbar
+    # Both lengths measured the same way: straight pieces between network nodes,
+    # in metres → truly comparable
     matched_len = matched_line.length
     shortest_len = sp_line.length
     ratio = matched_len / shortest_len
@@ -101,16 +101,16 @@ def compute_shortest_path(track_id):
     return result
 
 
-# ------- Speichern -------
+# ------- Save -------
 
 def save_results(track_id, line_wgs84, length_m, ratio):
-    """Schreibt den kürzesten Weg in shortest_path und die Ratio in routeanalysis.
+    """Writes the shortest path to shortest_path and the ratio to routeanalysis.
 
-    Alte Einträge desselben Wegs werden zuerst gelöscht, damit es pro Weg nur
-    eine Zeile gibt (z. B. wenn ein Weg nochmals gerechnet wird).
-    Die IDs werden als grösste vorhandene ID + 1 vergeben – so braucht es
-    keine Änderung an der Datenbank.
-    Alles läuft in einer Transaktion: Entweder wird alles gespeichert oder nichts.
+    Old entries of the same track are deleted first, so that there is only
+    one row per track (e.g. when a track is computed again).
+    The IDs are assigned as largest existing ID + 1 – so the database
+    does not need to be changed.
+    Everything runs in one transaction: either everything is saved or nothing.
     """
     db.execute(
         f"""

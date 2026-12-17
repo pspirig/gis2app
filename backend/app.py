@@ -1,25 +1,25 @@
 """
-app.py – Flask-Server des Safe-Steps-Backends
+app.py – Flask server of the Safe Steps backend
 
-Hier stehen nur die Routen (URLs). Die eigentliche Arbeit passiert in eigenen
-Dateien: db.py (Datenbank), map_matching.py (Map Matching) und
-shortest_path.py (kürzester Weg, Circuity Ratio).
-Aufbau wie app.py und backend.py in der Flask-Übung.
+This file only contains the routes (URLs). The actual work happens in
+separate files: db.py (database), map_matching.py (map matching) and
+shortest_path.py (shortest path, circuity ratio).
+Structured like app.py and backend.py in the Flask exercise.
 
-Routen:
-  GET       /                     Zeigt, dass das Backend läuft
-  GET       /db_test              Prüft die Verbindung zur Datenbank
-  GET/POST  /map_match/<track_id> Matcht einen Weg und berechnet den kürzesten Weg
-  GET       /map_match_all        Dasselbe für alle Wege, die noch nicht gematcht sind
-  GET       /shortest_path_all    Kürzesten Weg für alle gematchten Wege neu berechnen
+Routes:
+  GET       /                     Shows that the backend is running
+  GET       /db_test              Checks the database connection
+  GET/POST  /map_match/<track_id> Matches a track and computes the shortest path
+  GET       /map_match_all        Same for all tracks that are not matched yet
+  GET       /shortest_path_all    Recomputes the shortest path for all matched tracks
 
-Funktionen:
-  run_shortest_path(track_id)     Kürzester Weg nach dem Matching, Fehler nur melden
-  create_app()                    Gibt die Flask-App zurück (für den Server)
+Functions:
+  run_shortest_path(track_id)     Shortest path after matching, only reports errors
+  create_app()                    Returns the Flask app (for the server)
 
-Starten (im Ordner backend/):
+Start (in the folder backend/):
     python app.py
-Danach im Browser testen:
+Then test in the browser:
     http://localhost:8989/
     http://localhost:8989/db_test
     http://localhost:8989/map_match/1
@@ -31,27 +31,27 @@ import db
 import map_matching
 import shortest_path
 
-# ------- Einstellungen -------
+# ------- Settings -------
 
-# Lokal: 8989 (wie in der Übung).
-# Auf dem Server: eure Nummer, z. B. 5012 für gta_u12.
+# Local: 8989 (as in the exercise).
+# On the server: your number, e.g. 5012 for gta_u12.
 PORT = 8989
 
 app = Flask(__name__)
-CORS(app, origins=["*", "null"])  # Anfragen vom Frontend erlauben (auch lokal geöffnete HTML-Datei)
+CORS(app, origins=["*", "null"])  # allow requests from the frontend (also from a locally opened HTML file)
 
 
-# ------- Routen: Status -------
+# ------- Routes: status -------
 
 @app.route("/", methods=["GET"])
 def index_page():
-    """Startseite: zeigt, dass das Backend läuft."""
+    """Start page: shows that the backend is running."""
     return jsonify("Safe Steps Backend läuft!")
 
 
 @app.route("/db_test", methods=["GET"])
 def db_test():
-    """Prüft die Verbindung zur Datenbank."""
+    """Checks the connection to the database."""
     try:
         versions = db.test_connection()
         return jsonify({"status": "ok", **versions})
@@ -59,12 +59,12 @@ def db_test():
         return jsonify({"status": "error", "message": str(err)}), 500
 
 
-# ------- Routen: Map Matching und kürzester Weg -------
+# ------- Routes: map matching and shortest path -------
 
 @app.route("/map_match/<int:track_id>", methods=["GET", "POST"])
 def map_match(track_id):
-    """Matcht einen Weg auf das OSM-Fussnetz und speichert ihn in matched_track.
-    Wird von der App nach «Stop» aufgerufen (POST), zum Testen geht auch der Browser (GET)."""
+    """Matches a track to the OSM footpath network and stores it in matched_track.
+    Called by the app after «Stop» (POST); for testing, the browser works too (GET)."""
     try:
         result = map_matching.match_track(track_id)
         result.update(run_shortest_path(track_id))
@@ -80,8 +80,8 @@ def map_match(track_id):
 
 @app.route("/map_match_all", methods=["GET"])
 def map_match_all():
-    """Matcht alle Wege, die noch keinen Eintrag in matched_track haben
-    (z. B. ältere Wege oder Wege, bei denen das Backend nicht lief)."""
+    """Matches all tracks that have no entry in matched_track yet
+    (e.g. older tracks or tracks recorded while the backend was not running)."""
     results, errors = [], []
     for track_id in map_matching.unmatched_track_ids():
         try:
@@ -94,9 +94,9 @@ def map_match_all():
 
 
 def run_shortest_path(track_id):
-    """Kürzester Weg und Circuity Ratio direkt nach dem Map-Matching.
-    Ein Fehler hier (z. B. Rundweg) macht das Matching nicht ungültig:
-    Er wird nur in der Antwort gemeldet."""
+    """Shortest path and circuity ratio right after map matching.
+    An error here (e.g. round trip) does not invalidate the matching:
+    it is only reported in the response."""
     try:
         return shortest_path.compute_shortest_path(track_id)
     except map_matching.MapMatchingError as err:
@@ -105,8 +105,8 @@ def run_shortest_path(track_id):
 
 @app.route("/shortest_path_all", methods=["GET"])
 def shortest_path_all():
-    """Berechnet den kürzesten Weg für alle schon gematchten Wege nochmals
-    (z. B. für Wege, die vor dieser Funktion gematcht wurden)."""
+    """Recomputes the shortest path for all tracks that are already matched
+    (e.g. for tracks matched before this function existed)."""
     df = db.read_sql(f"SELECT track_id FROM {map_matching.SCHEMA}.matched_track ORDER BY track_id")
     results = []
     for track_id in df["track_id"]:
@@ -114,10 +114,10 @@ def shortest_path_all():
     return jsonify({"status": "ok", "results": results})
 
 
-# ------- Starten -------
+# ------- Start -------
 
 def create_app():
-    """Gibt die Flask-App zurück (wird vom Server verwendet, nicht beim lokalen Start)."""
+    """Returns the Flask app (used by the server, not when starting locally)."""
     return app
 
 
