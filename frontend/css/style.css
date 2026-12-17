@@ -23,6 +23,7 @@
      Info button
      Trash button
      Empty flags
+     Route comparison window (result map after «Stop»)
 
    Layers (z-index), from bottom to top:
      map < buttons/timer/toast (1000) < bar (1400) < panel (1500)
@@ -889,4 +890,52 @@ body::after {
     background: #fff;
     -webkit-background-clip: text;
     border-radius: 4px;
-}
+}
+
+
+/* ------- Route comparison window «Dein Weg im Vergleich» (result map after «Stop») ------- */
+/* Slightly wider than the other windows, so that the map is easier to read */
+.route-box {
+    max-width: 420px;
+}
+
+/* Small map: needs a fixed height, otherwise Leaflet shows nothing */
+.route-map {
+    height: 50vh;
+    min-height: 240px;
+    margin-top: 14px;
+    border: 2px solid var(--navy);
+}
+
+/* Legend below the map: one row per line */
+.route-legend {
+    margin: 12px 0 8px;
+    font-size: 15px;
+    color: #222;
+}
+
+.legend-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 4px 0;
+}
+
+/* Short line samples: same colours and widths as the GeoServer styles (docs/sld/) */
+.legend-line {
+    display: inline-block;
+    width: 32px;
+    flex-shrink: 0;
+}
+
+.legend-line.actual {
+    border-top: 2px solid #5f6b80;
+}
+
+.legend-line.matched {
+    border-top: 4px solid var(--blue);
+}
+
+.legend-line.shortest {
+    border-top: 6px dashed #e8833a;
+}
