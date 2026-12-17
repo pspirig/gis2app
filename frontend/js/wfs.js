@@ -1,11 +1,27 @@
-// ======= Daten in die Datenbank schreiben (GeoServer / WFS-T) =======
+// =====================================================================
+// wfs.js – Datenbank-Zugriff der App über den GeoServer (WFS / WFS-T)
+//
+// Schreibt Meldungen, Wege und User per WFS-Transaktion (WFS-T) in die
+// Datenbank und lädt Meldungen und eigene Wege per WFS GetFeature.
+// Die Adressen und Layer-Namen stehen in config.js (WFS_CONFIG).
 //
 // Funktionen, die app.js aufruft:
 //   dbInsertUser(user)      → Tabelle user
 //   dbInsertReport(report)  → Tabelle unsafe_point
 //   dbInsertTrack(track)    → Tabelle actual_track
+//   dbLoadReports()         ← alle Meldungen (nur Kategorie und Ort)
+//   dbLoadTracks(userId)    ← eigene vergangene Wege
+//   escapeXml(text)         Sonderzeichen ersetzen (auch für HTML in app.js)
 //
-// Alle geben ein Promise zurück:
+// Interne Hilfsfunktionen:
+//   insertFeature           Platzhalter-Modus oder echter Insert
+//   buildInsertXml          XML für die WFS-Transaktion bauen
+//   coordinatesGml, pointGml, multiLineGml   Geometrien als GML
+//   sendTransaction         XML an den GeoServer schicken, neue ID auslesen
+//   findXmlNode, parseFeatureId              Antwort auswerten
+//   storePending, getPendingData             Platzhalter-Modus (localStorage)
+//
+// Die Insert-Funktionen geben ein Promise zurück:
 //   Erfolg: { id, pending }  id = neue ID aus der Datenbank (oder null)
 //                            pending = true, wenn nur im Browser zwischengespeichert
 //   Fehler: Error mit einer Meldung
@@ -14,17 +30,19 @@
 // Nichts geht an den Server. Die Daten landen im Browser (localStorage, Schlüssel
 // «safesteps_pending») und in der Konsole. Anschauen in der Browser-Konsole mit:
 //   getPendingData()
+// =====================================================================
 
 const PENDING_KEY = "safesteps_pending";
 
 
-// ------- Öffentliche Funktionen -------
+// ------- Daten speichern (Insert) -------
 //
 // Die Felder stehen in derselben Reihenfolge wie die Spalten in der Tabelle
 // (inkl. geometry). user_id, track_id und unsafe_point_id fehlen absichtlich:
 // Diese IDs vergibt die Datenbank selbst.
 // Werte, die null sind, werden weggelassen → in der Datenbank steht dann NULL.
 
+// Neuen User anlegen (Angaben aus dem Start-Bildschirm)
 function dbInsertUser(user) {
     return insertFeature(WFS_CONFIG.layers.user, {
         username: user.username,
@@ -35,6 +53,7 @@ function dbInsertUser(user) {
     });
 }
 
+// Meldung (unsicherer Ort) speichern
 function dbInsertReport(report) {
     return insertFeature(WFS_CONFIG.layers.report, {
         user_id: report.userId,
@@ -45,6 +64,7 @@ function dbInsertReport(report) {
     });
 }
 
+// Gelaufenen Weg speichern (MultiLineString, ein Teilstück pro Abschnitt ohne Lücke)
 function dbInsertTrack(track) {
     return insertFeature(WFS_CONFIG.layers.track, {
         user_id: track.userId,
@@ -59,7 +79,7 @@ function dbInsertTrack(track) {
 //
 // Holt alle Meldungen über den GeoServer (WFS GetFeature).
 // Mit propertyName fragen wir NUR die Kategorie und den Ort ab –
-// Kein user_id, track_id und Zeit
+// keine user_id, keine track_id und keine Zeit.
 //
 // Gibt ein Promise zurück: Liste von { lat, lng, category }
 
@@ -147,6 +167,7 @@ function dbLoadTracks(userId) {
 
 // ------- Ablauf: Platzhalter oder echter Insert -------
 
+// Platzhalter-Modus: im Browser speichern. Sonst: WFS-Transaktion an den GeoServer.
 function insertFeature(layer, properties) {
     if (!WFS_CONFIG.enabled) {
         storePending(layer, properties);
@@ -162,6 +183,7 @@ function insertFeature(layer, properties) {
 
 // ------- XML für die WFS-Transaktion bauen -------
 
+// Baut das XML für einen Insert in den Layer layer mit den Feldern properties
 function buildInsertXml(layer, properties) {
     let ws = WFS_CONFIG.workspace;
     let fields = "";
@@ -189,11 +211,13 @@ function buildInsertXml(layer, properties) {
 
 // Geometrien im GML-Format. Achtung: Reihenfolge ist «Länge,Breite» (x,y)!
 
+// Liste von {lat, lng} → <gml:coordinates>
 function coordinatesGml(points) {
     let coords = points.map(function (p) { return p.lng + "," + p.lat; }).join(" ");
     return '<gml:coordinates decimal="." cs="," ts=" ">' + coords + '</gml:coordinates>';
 }
 
+// Ein Punkt (Meldung)
 function pointGml(lat, lng) {
     return '<gml:Point srsName="' + WFS_CONFIG.srsName + '">'
         + coordinatesGml([{ lat: lat, lng: lng }])
@@ -217,6 +241,7 @@ function multiLineGml(segments) {
 
 // ------- An den GeoServer schicken und Antwort auswerten -------
 
+// Schickt das XML per POST. Promise: neue ID (oder null), bei Fehler reject.
 function sendTransaction(xml) {
     return new Promise(function (resolve, reject) {
         $.ajax({
@@ -264,6 +289,7 @@ function parseFeatureId(fid) {
 
 // ------- Platzhalter-Modus: im Browser zwischenspeichern -------
 
+// Hängt einen Eintrag an die Liste im localStorage an
 function storePending(layer, properties) {
     let entry = {
         layer: layer,
@@ -291,7 +317,7 @@ function getPendingData() {
 }
 
 
-// ------- Hilfsfunktion -------
+// ------- Hilfsfunktion (wird auch in app.js verwendet) -------
 
 // Sonderzeichen wie & < > würden das XML kaputt machen, darum ersetzen
 function escapeXml(text) {

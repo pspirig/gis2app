@@ -1,5 +1,5 @@
 """
-Map Matching für Safe Steps.
+map_matching.py – Map Matching der gelaufenen Wege
 
 Ein gelaufener Weg (Tabelle actual_track) wird mit einem Hidden-Markov-Modell
 (HMM, Bibliothek leuvenmapmatching) auf das OSM-Fussnetz gematcht.
@@ -19,6 +19,22 @@ Das OSM-Netz der Stadt Zürich wird beim ersten Aufruf heruntergeladen
 Danach wird nur noch diese Datei gelesen.
 Wird WALK_FILTER geändert, muss diese Datei gelöscht werden, damit das
 Netz mit dem neuen Filter neu geladen wird.
+
+Funktionen:
+  get_city_graph()            Fussnetz von Zürich laden (einmal, dann im Speicher)
+  graph_around(geom)          Netzausschnitt rund um einen Weg (auch ausserhalb Zürich)
+  build_inmem_map(G)          osmnx-Graph → Karte für leuvenmapmatching
+  load_track_parts(track_id)  Rohweg aus actual_track lesen, Teilstücke in EPSG:2056
+  thin_points(points)         Punkte ausdünnen (GPS-Zittern entfernen)
+  match_points(map, points)   HMM-Matching einer Punktfolge
+  connect(G, route, nodes)    Knotenfolge an die Route hängen, Lücken schliessen
+  match_track(track_id)       Ganzer Ablauf für einen Weg (wird von app.py aufgerufen)
+  save_matched_track(...)     Ergebnis in matched_track schreiben
+  unmatched_track_ids()       Wege, die noch nicht gematcht sind
+
+Fehler:
+  MapMatchingError            Weg kann nicht gematcht werden (→ HTTP 422)
+  TrackNotFound               Weg existiert nicht (→ HTTP 404)
 """
 import os
 import threading
@@ -67,6 +83,8 @@ MAX_DIST = 50         # m: maximale Distanz GPS-Punkt -> Weg
 OBS_NOISE = 15        # m: erwartete GPS-Ungenauigkeit
 MIN_PROB_NORM = 0.5   # wie streng unwahrscheinliche Pfade verworfen werden
 
+
+# ------- Fehler -------
 
 class MapMatchingError(Exception):
     """Weg kann nicht gematcht werden (zu kurz, keine Geometrie, ...)."""
@@ -123,6 +141,7 @@ def graph_around(geom_metric):
     cminx, cminy, cmaxx, cmaxy = _city_bounds
 
     def city_subgraph():
+        """Ausschnitt aus dem (schon geladenen) Zürcher Netz."""
         nodes = [n for n, d in G.nodes(data=True)
                  if minx <= d["x"] <= maxx and miny <= d["y"] <= maxy]
         return G.subgraph(nodes).copy()
@@ -133,6 +152,7 @@ def graph_around(geom_metric):
     area = gpd.GeoSeries([geom_metric.buffer(GRAPH_BUFFER)], crs=CRS_METRIC).to_crs(CRS_WGS84).iloc[0]
 
     def download():
+        """Ausschnitt direkt von OSM laden (für Wege ausserhalb von Zürich)."""
         G_local = ox.graph_from_polygon(area, network_type="walk",
                                         custom_filter=WALK_FILTER, simplify=False)
         return ox.project_graph(G_local, to_crs=CRS_METRIC)

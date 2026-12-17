@@ -1,5 +1,5 @@
 """
-Kürzester Weg und Circuity Ratio für Safe Steps.
+shortest_path.py – Kürzester Weg und Circuity Ratio
 
 Wird direkt nach dem Map-Matching aufgerufen (siehe app.py, /map_match/<track_id>).
 Was nur von diesem einen Weg abhängt, wird sofort gerechnet und gespeichert.
@@ -15,6 +15,13 @@ Ablauf von compute_shortest_path(track_id):
   5. In shortest_path und routeanalysis speichern (alte Einträge des Wegs werden ersetzt)
 
 Es werden nur bestehende Tabellen und Spalten verwendet – die Datenbank muss nicht angepasst werden.
+
+Funktionen:
+  load_matched_line(track_id)       Gematchten Weg lesen (→ EPSG:2056)
+  nearest_node(G, x, y)             Nächster Netzknoten zu einem Punkt
+  shortest_path_line(G, start, end) Kürzester Weg auf dem Netz als LineString
+  compute_shortest_path(track_id)   Ganzer Ablauf für einen Weg (wird von app.py aufgerufen)
+  save_results(...)                 In shortest_path und routeanalysis schreiben
 """
 import geopandas as gpd
 import networkx as nx

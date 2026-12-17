@@ -1,13 +1,19 @@
 """
-Datenbank-Zugriff für das Safe-Steps-Backend.
+db.py – Datenbank-Zugriff für das Safe-Steps-Backend
 
-Aufgebaut wie backend.py aus der Flask-Übung:
+Alle anderen Python-Dateien (Backend und processing/) holen sich die Daten
+über diese Datei. So steht der Verbindungs-Code nur an einer Stelle.
+Aufbau wie backend.py aus der Flask-Übung:
   - Login-Daten kommen aus db_login.json (nicht im Code, nicht auf GitHub)
   - Verbindung mit psycopg2
   - Abfragen mit pandas über eine SQLAlchemy-Engine
 
-Alle anderen Module holen sich die Daten über diese Datei.
-So steht der Verbindungs-Code nur an einer Stelle.
+Funktionen:
+  load_db_login()           Liest die Login-Daten aus db_login.json
+  get_engine()              Gibt die Datenbank-Engine zurück (wird nur einmal erstellt)
+  read_sql(query, params)   SELECT-Abfrage → pandas-DataFrame
+  execute(query, params)    Schreibende Abfrage (INSERT, UPDATE, DELETE) mit commit
+  test_connection()         PostgreSQL- und PostGIS-Version abfragen
 """
 import json
 import os
@@ -16,6 +22,8 @@ import pandas as pd
 import psycopg2
 from sqlalchemy import create_engine
 
+# ------- Einstellungen -------
+
 # Pfad relativ zu dieser Datei: funktioniert egal, aus welchem Ordner app.py gestartet wird
 DB_LOGIN_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "db_login.json")
 
@@ -23,6 +31,8 @@ DB_LOGIN_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "db_log
 # (in der Übung wurde sie bei jedem Aufruf neu erstellt).
 _engine = None
 
+
+# ------- Verbindung -------
 
 def load_db_login():
     """Liest die Login-Daten aus db_login.json."""
@@ -37,11 +47,14 @@ def get_engine():
         dblogin = load_db_login()
 
         def get_con():
+            """Öffnet eine neue Verbindung mit den Login-Daten."""
             return psycopg2.connect(**dblogin)
 
         _engine = create_engine("postgresql+psycopg2://", creator=get_con)
     return _engine
 
+
+# ------- Abfragen -------
 
 def read_sql(query, params=None):
     """Führt eine SELECT-Abfrage aus und gibt das Ergebnis als pandas-DataFrame zurück.

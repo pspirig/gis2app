@@ -1,8 +1,21 @@
 """
-Flask-App für Safe Steps.
+app.py – Flask-Server des Safe-Steps-Backends
 
-Hier stehen nur die Routen (URLs). Die eigentliche Arbeit (Datenbank, Analyse)
-passiert in eigenen Dateien, wie app.py und backend.py in der Flask-Übung.
+Hier stehen nur die Routen (URLs). Die eigentliche Arbeit passiert in eigenen
+Dateien: db.py (Datenbank), map_matching.py (Map Matching) und
+shortest_path.py (kürzester Weg, Circuity Ratio).
+Aufbau wie app.py und backend.py in der Flask-Übung.
+
+Routen:
+  GET       /                     Zeigt, dass das Backend läuft
+  GET       /db_test              Prüft die Verbindung zur Datenbank
+  GET/POST  /map_match/<track_id> Matcht einen Weg und berechnet den kürzesten Weg
+  GET       /map_match_all        Dasselbe für alle Wege, die noch nicht gematcht sind
+  GET       /shortest_path_all    Kürzesten Weg für alle gematchten Wege neu berechnen
+
+Funktionen:
+  run_shortest_path(track_id)     Kürzester Weg nach dem Matching, Fehler nur melden
+  create_app()                    Gibt die Flask-App zurück (für den Server)
 
 Starten (im Ordner backend/):
     python app.py
@@ -18,6 +31,8 @@ import db
 import map_matching
 import shortest_path
 
+# ------- Einstellungen -------
+
 # Lokal: 8989 (wie in der Übung).
 # Auf dem Server: eure Nummer, z. B. 5012 für gta_u12.
 PORT = 8989
@@ -25,6 +40,8 @@ PORT = 8989
 app = Flask(__name__)
 CORS(app, origins=["*", "null"])  # Anfragen vom Frontend erlauben (auch lokal geöffnete HTML-Datei)
 
+
+# ------- Routen: Status -------
 
 @app.route("/", methods=["GET"])
 def index_page():
@@ -41,6 +58,8 @@ def db_test():
     except Exception as err:
         return jsonify({"status": "error", "message": str(err)}), 500
 
+
+# ------- Routen: Map Matching und kürzester Weg -------
 
 @app.route("/map_match/<int:track_id>", methods=["GET", "POST"])
 def map_match(track_id):
@@ -95,7 +114,10 @@ def shortest_path_all():
     return jsonify({"status": "ok", "results": results})
 
 
+# ------- Starten -------
+
 def create_app():
+    """Gibt die Flask-App zurück (wird vom Server verwendet, nicht beim lokalen Start)."""
     return app
 
 

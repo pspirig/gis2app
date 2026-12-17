@@ -1,5 +1,5 @@
 """
-Counting-Algorithmus 2: Restaurants entlang der Wege (Safe Steps).
+prossecing_restaurants.py – Counting-Algorithmus 2: Restaurants entlang der Wege
 
 Für jeden Weg, der gematcht ist UND einen kürzesten Weg hat, wird gezählt,
 wie viele Gastwirtschaftsbetriebe innerhalb von BUFFER_M Metern liegen –
@@ -22,6 +22,19 @@ Ablauf:
 Das Skript rechnet immer ALLE Wege neu. Es kann also beliebig oft
 ausgeführt werden, z. B. nachdem neue Wege dazugekommen sind.
 
+Eingabe:  gastwirtschaftsbetriebe_zuerich.gpkg, Datenbank (matched_track, shortest_path)
+Ausgabe:  routeanalysis.gastro_exposure_*, results_restaurants_summary.csv
+
+Funktionen:
+  load_restaurants()                   Gastwirtschaftsbetriebe aus dem GeoPackage lesen
+  load_routes()                        Gematchte und kürzeste Wege aus der DB lesen
+  density_in_buffer(routes, rest.)     Betriebe pro km im Buffer, pro Weg
+  compute_exposure()                   Dichte für beide Wege und Differenz, pro Weg
+  save_to_db(result)                   Werte pro Weg in routeanalysis schreiben
+  wilcoxon_test(diff)                  Gepaarter Wilcoxon-Test auf die Differenzen
+  summarize(result)                    Kennzahlen über alle Wege als Tabelle
+  main()                               Ganzer Ablauf
+
 Starten (im Ordner processing/):
     python prossecing_restaurants.py
 """
@@ -38,7 +51,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)          # Projektordner gis2app/
 sys.path.insert(0, ROOT)              # damit «backend» gefunden wird, egal wie gestartet
 from backend.db import read_sql, execute
-# ------- Einstellungen   -------
+
+# ------- Einstellungen -------
 
 SCHEMA = "gta26_g1"
 CRS_METRIC = "EPSG:2056"   # LV95, Meter
@@ -187,6 +201,7 @@ def summarize(result):
 # ------- Ablauf -------
 
 def main():
+    """Ganzer Ablauf: zählen, in die Datenbank schreiben, Kennzahlen in die CSV."""
     result = compute_exposure()
     if result.empty:
         print("Keine Wege mit gematchtem UND kürzestem Weg gefunden.")

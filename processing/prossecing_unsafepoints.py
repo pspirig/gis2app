@@ -1,5 +1,5 @@
 """
-Counting-Algorithmus 1: Unsafe Points entlang der Wege (Safe Steps).
+prossecing_unsafepoints.py – Counting-Algorithmus 1: Unsafe Points entlang der Wege
 
 Für jeden Weg, der gematcht ist UND einen kürzesten Weg hat, wird gezählt,
 wie viele Unsafe Points innerhalb von BUFFER_M Metern liegen – einmal entlang
@@ -31,6 +31,21 @@ Ablauf:
 Das Skript rechnet immer ALLE Wege neu – die Unsafe Points werden mit der
 Zeit mehr. Es kann also beliebig oft ausgeführt werden.
 
+Eingabe:  Datenbank (unsafe_point, matched_track, shortest_path, actual_track)
+Ausgabe:  routeanalysis.unsafepoint_exposure_*,
+          results_unsafepoints_summary.csv, results_unsafepoints_per_track.csv
+
+Funktionen:
+  load_unsafe_points()                 Unsafe Points mit Zeit und track_id aus der DB lesen
+  load_routes()                        Gematchte und kürzeste Wege mit Startzeit lesen
+  apply_filters(joined)                Entscheidet, welche Punkte gezählt werden
+  count_in_buffer(routes, points)      Anzahl und Punkte pro km im Buffer, pro Weg
+  compute_exposure()                   Dichte für beide Wege und Differenz, pro Weg
+  save_to_db(result)                   Werte pro Weg in routeanalysis schreiben
+  wilcoxon_test(diff)                  Gepaarter Wilcoxon-Test auf die Differenzen
+  summarize(result, n_points_total)    Kennzahlen über alle Wege als Tabelle
+  main()                               Ganzer Ablauf
+
 Starten (im Ordner processing/):
     python prossecing_unsafepoints.py
 """
@@ -48,7 +63,7 @@ ROOT = os.path.dirname(HERE)          # Projektordner gis2app/
 sys.path.insert(0, ROOT)              # damit «backend» gefunden wird, egal wie gestartet
 from backend.db import read_sql, execute
 
-# ------- Einstellungen (an einer Stelle, für alle Wege gleich) -------
+# ------- Einstellungen -------
 
 SCHEMA = "gta26_g1"
 CRS_METRIC = "EPSG:2056"   # LV95, Meter
@@ -254,6 +269,7 @@ def summarize(result, n_points_total):
 # ------- Ablauf -------
 
 def main():
+    """Ganzer Ablauf: zählen, in die Datenbank schreiben, Kennzahlen in die CSV."""
     result, n_points_total = compute_exposure()
     if result.empty:
         print("Keine Wege mit gematchtem UND kürzestem Weg gefunden.")
@@ -271,4 +287,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    main()

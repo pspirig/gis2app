@@ -1,4 +1,22 @@
 <!DOCTYPE html>
+<!--
+=====================================================================
+index.html – Aufbau der Safe-Steps-App (eine einzige Seite)
+
+Enthält alle Elemente, die man sieht. Das Aussehen steht in css/style.css,
+das Verhalten in js/app.js. Alle Fenster sind von Anfang an im HTML und
+werden per JavaScript nur ein- und ausgeblendet (Klasse «hidden»).
+
+Bereiche (von oben nach unten):
+  Kopf               Bibliotheken (Leaflet, jQuery, Font Awesome, Schriften), eigene Dateien
+  Karte              Karte, Timer, Hinweise, Fahnen-Knopf
+  Leiste             «Weg starten / Weg beenden» mit Mülleimer
+  Panel              «Anzeigeoptionen» (Schalter, Angaben ändern, Info)
+  Fenster            «Meldung erfassen», Start-Bildschirm, Dialog, Info
+
+Reihenfolge der Skripte: config.js → wfs.js → app.js (alle mit defer).
+=====================================================================
+-->
 <html lang="de">
 <head>
     <meta charset="UTF-8">
@@ -7,38 +25,50 @@
 
     <title>GTA project G1: Safe Steps</title>
 
+    <!-- Bibliotheken: Leaflet (Karte), Schriften, Font Awesome (Icons) -->
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin=""/>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Anton&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css">
+
+    <!-- Eigenes Aussehen -->
     <link rel="stylesheet" href="css/style.css">
 
+    <!-- Bibliotheken: jQuery, Leaflet -->
     <script src="https://code.jquery.com/jquery-3.7.1.min.js" crossorigin="anonymous"></script>
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin="" defer></script>
-    
+
+    <!-- Eigene Skripte: Einstellungen → Datenbank-Zugriff → App-Logik -->
     <script src="js/config.js" defer></script>
     <script src="js/wfs.js" defer></script>
     <script src="js/app.js" defer></script>
 </head>
 <body onload="onload()">
 
-<!-- Anzeige für den Username oben auf der Karte -->
+<!-- ======= Karte ======= -->
+
+<!-- Username oben links auf der Karte -->
 <div id="topUsername" class="top-username hidden"></div>
 
 <div class="content" id="main">
     <div id="map"></div>
+
+    <!-- Timer und Hinweis während der Aufzeichnung -->
     <div id="timer" class="timer hidden">00:00:00</div>
-<div id="trackHint" class="track-hint hidden" role="status">Bitte App &amp; Bildschirm anlassen</div>
+    <div id="trackHint" class="track-hint hidden" role="status">Bitte App &amp; Bildschirm anlassen</div>
+
+    <!-- Fehlermeldungen (Standort) und kurze Hinweise (Toast) -->
     <div id="error-messages" class="error-messages"></div>
     <div id="toast" class="toast" role="status"></div>
 
+    <!-- Roter Fahnen-Knopf: neue Meldung -->
     <button id="fillInBtn" class="flag-btn" aria-label="Neue Meldung erfassen">
         <i class="fa-solid fa-flag"></i>
     </button>
 </div>
 
-<!-- Leiste «Weg starten / Weg beenden» -->
+<!-- ======= Leiste «Weg starten / Weg beenden» ======= -->
 <div id="trackBar" class="track-bar">
     <span id="trackLabel" class="track-label">Weg starten:</span>
     <div class="track-bar-actions">
@@ -50,7 +80,7 @@
     </div>
 </div>
 
-<!-- Panel «Anzeigeoptionen» -->
+<!-- ======= Panel «Anzeigeoptionen» ======= -->
 <div id="optionsSheet" class="sheet">
     <button type="button" id="sheetHandle" class="sheet-header" aria-expanded="false" aria-controls="sheetBody">
         <span class="sheet-grip"></span>
@@ -75,7 +105,7 @@
             <i class="fa-solid fa-user-pen"></i> Meine Angaben ändern
         </button>
 
-        <!-- NEU: Info-Knopf -->
+        <!-- Info-Knopf: öffnet das Fenster «So funktioniert Safe Steps» -->
         <button type="button" id="infoBtn" class="info-btn">
             <i class="info-icon">i</i> Wie funktioniert die App?
         </button>
@@ -86,7 +116,8 @@
         </footer>
     </div>
 </div>
-<!-- Fenster «Meldung erfassen» -->
+
+<!-- ======= Fenster «Meldung erfassen» ======= -->
 <div id="poiModal" class="modal hidden">
     <div class="modal-box">
         <div class="modal-top">
@@ -97,7 +128,7 @@
         </div>
 
         <h2 class="modal-title">Meldung erfassen</h2>
-        <!-- Speichert temporäre ID der laufenden Meldung -->
+        <!-- data-report-id: temporäre ID der Meldung, die gerade bearbeitet wird -->
         <form id="fillInForm" data-report-id="">
             <!-- Nur eine Kategorie wählbar (Radio-Buttons) → Spalte reason_category -->
             <div class="form-section last">
@@ -120,7 +151,7 @@
     </div>
 </div>
 
-<!-- Start-Bildschirm -->
+<!-- ======= Start-Bildschirm (Angaben + Datenschutz) ======= -->
 <div id="onboarding" class="modal onboarding-modal hidden" role="dialog" aria-modal="true">
     <div class="modal-box">
         <div class="modal-top">
@@ -181,7 +212,7 @@
     </div>
 </div>
 
-<!-- Dialogfenster -->
+<!-- ======= Dialogfenster (ersetzt alert/confirm, siehe showDialog in app.js) ======= -->
 <div id="dialog" class="modal dialog-modal hidden" role="dialog" aria-modal="true">
     <div class="modal-box dialog-box">
         <h2 id="dialogTitle" class="modal-title"></h2>
@@ -192,7 +223,8 @@
         </div>
     </div>
 </div>
-<!-- Fenster «Bedienungsanleitung (Info)» -->
+
+<!-- ======= Fenster «So funktioniert Safe Steps» (Info) ======= -->
 <div id="infoModal" class="modal hidden">
     <div class="modal-box">
         <div class="modal-top">
@@ -203,7 +235,7 @@
         </div>
 
         <h2 class="modal-title" style="color: var(--navy); border-color: var(--navy);">So funktioniert Safe Steps</h2>
-        
+
         <div class="form-section last" style="font-size: 15px; line-height: 1.5; color: #222;">
             <p><strong>1. Weg aufzeichnen:</strong><br>Drücke auf «Los», um deinen Heimweg aufzuzeichnen. Die Aufzeichnung stoppt automatisch, wenn du länger als 30 Minuten am selben Ort bleibst.</p>
             <p><strong>2. Orte melden:</strong><br>Fühlst du dich unsicher? Tippe auf die rote Fahne. Der Ort wird markiert.</p>
@@ -213,4 +245,4 @@
     </div>
 </div>
 </body>
-</html>
+</html>

@@ -1,4 +1,17 @@
-// ======= Einstellungen für das Speichern in der Datenbank (GeoServer / WFS-T) =======
+// =====================================================================
+// config.js – Einstellungen der App
+//
+// Hier stehen alle Adressen und Schalter, die man ändern muss, wenn sich
+// GeoServer oder Backend ändern. Sonst muss in keiner anderen Datei etwas
+// angepasst werden. Wird vor wfs.js und app.js geladen (siehe index.html).
+//
+// Inhalt:
+//   WFS_CONFIG      GeoServer (WFS-T): Speichern und Laden von Meldungen, Wegen, Usern
+//   BACKEND_CONFIG  Flask-Backend: Map Matching und kürzester Weg nach «Stop»
+// =====================================================================
+
+
+// ------- GeoServer / WFS-T (Speichern in der Datenbank) -------
 //
 // Solange der GeoServer nicht bereit ist: enabled = false lassen.
 // Dann werden Meldungen, Wege und Angaben nur im Browser zwischengespeichert
@@ -12,10 +25,10 @@
 const WFS_CONFIG = {
     enabled: true,
 
-    // TODO: Workspace-Namen im Link anpassen
+    // WFS-Adresse des GeoServers (enthält den Workspace-Namen)
     url: "https://baug-ikg-gis-01.ethz.ch:8443/geoserver/GTA26_project/wfs",
 
-    // TODO: Name und Namespace-URI des Workspace im GeoServer
+    // Name und Namespace-URI des Workspace im GeoServer
     workspace: "GTA26_project",
     namespaceUri: "https://www.gis.ethz.ch/GTA26_project",
 
@@ -32,7 +45,7 @@ const WFS_CONFIG = {
 };
 
 
-// ======= Einstellungen für das Flask-Backend (Analyse) =======
+// ------- Flask-Backend (Analyse) -------
 //
 // Nach «Stop» schickt die App die track_id an das Backend. Dieses matcht den Weg
 // auf das OSM-Fussnetz und speichert ihn in der Tabelle matched_track.

@@ -1,5 +1,5 @@
 -- =====================================================================
--- Tabelle matched_track: auf das OSM-Fussnetz gematchte Wege
+-- matched_track.sql – Tabelle matched_track: auf das OSM-Fussnetz gematchte Wege
 -- Ausführen in pgAdmin → Query Tool.
 -- Wird vom Backend befüllt (Flask, /map_match/<track_id>), nicht von der App.
 --

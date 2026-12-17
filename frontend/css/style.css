@@ -1,4 +1,37 @@
-/* ---------- Farben aus dem Entwurf ---------- */
+/* =====================================================================
+   style.css – Aussehen der Safe-Steps-App
+
+   Alle Farben und Masse, die mehrfach vorkommen, stehen als Variablen in
+   :root (z. B. var(--navy)). Die Abschnitte folgen grob dem Aufbau von
+   index.html.
+
+   Abschnitte:
+     Farben und Masse (Variablen)
+     Grundlayout
+     Karte (Standortpunkt, Zoom-, Standort- und Fahnen-Knopf)
+     Allgemeine Buttons (aus der Übungsvorlage, nicht verwendet)
+     Fenster (Meldung erfassen, Start-Bildschirm, Info) und Formulare
+     Fehlermeldungen
+     Meldungen auf der Karte (Fahnen)
+     Panel «Anzeigeoptionen»
+     Timer und Hinweis während der Aufzeichnung
+     Leiste «Weg starten / Weg beenden»
+     Kurze Hinweise (Toast)
+     Dialogfenster
+     Start-Bildschirm
+     Username-Anzeige
+     Info-Knopf
+     Mülleimer-Knopf
+     Leere Fahnen
+
+   Ebenen (z-index), von unten nach oben:
+     Karte < Knöpfe/Timer/Toast (1000) < Leiste (1400) < Panel (1500)
+     < Rahmen unten (1600) < Fenster (2000) < Start-Bildschirm (2050) < Dialog (2100)
+   ===================================================================== */
+
+
+/* ------- Farben und Masse (Variablen) ------- */
+/* Farben aus dem Entwurf */
 :root {
     --navy: #2c3e6b;
     --red: #b02a12;
@@ -9,7 +42,7 @@
     --bottom-ui: calc(var(--frame) + var(--sheet-peek) + var(--bar-height)); /* alles, was unten die Karte verdeckt */
 }
 
-/* ---------- Grundlayout ---------- */
+/* ------- Grundlayout ------- */
 html, body {
     width: 100%;
     font-family: 'Source Sans 3', sans-serif;
@@ -32,6 +65,7 @@ h1, h2, h3, h4, h5, h6 {
     font-family: 'Anton', sans-serif;
 }
 
+/* Kopfzeile (aus der Übungsvorlage, wird in index.html nicht verwendet) */
 header {
     border-bottom: 1px solid aliceblue;
     background: #ffffff;
@@ -63,7 +97,7 @@ body::after {
     pointer-events: none;
 }
 
-/* ---------- Karte ---------- */
+/* ------- Karte ------- */
 #map {
     flex: 1;
 }
@@ -143,7 +177,7 @@ body::after {
     transform: scale(0.95);
 }
 
-/* ---------- Buttons ---------- */
+/* ------- Allgemeine Buttons (aus der Übungsvorlage, werden in index.html nicht verwendet) ------- */
 .section p {
     text-align: justify;
 }
@@ -165,7 +199,7 @@ body::after {
 }
 
 
-/* ---------- Fenster «Meldung erfassen» ---------- */
+/* ------- Fenster (Meldung erfassen, Start-Bildschirm, Info) und Formulare ------- */
 
 /* Dunkler Hintergrund über der ganzen Seite */
 .modal {
@@ -220,7 +254,7 @@ body::after {
     justify-content: center;
 }
 
-/* Titel «MELDUNG ERFASSEN» */
+/* Fenstertitel, z. B. «MELDUNG ERFASSEN» */
 .modal-title {
     font-family: 'Source Sans 3', sans-serif;
     font-weight: 700;
@@ -283,7 +317,7 @@ body::after {
 }
 
 
-/* Kategorien: runder Kreis links, Text rechts */
+/* Auswahl (Kategorien, Ortskenntnis, Einwilligung): Text und runder Kreis */
 .check-row {
     display: flex;
     align-items: center;
@@ -350,7 +384,7 @@ body::after {
     filter: brightness(1.1);
 }
 
-/* ---------- Fehlermeldungen oben auf der Karte ---------- */
+/* ------- Fehlermeldungen oben auf der Karte ------- */
 .error-messages {
     display: none; /* wird per JS mit .show() eingeblendet */
     position: absolute;
@@ -372,7 +406,7 @@ body::after {
 }
 
 
-/* ---------- Meldungen auf der Karte (rote Fahnen) ---------- */
+/* ------- Meldungen auf der Karte (rote Fahnen) ------- */
 .report-flag {
     background: none;
     border: none;
@@ -382,7 +416,7 @@ body::after {
 }
 
 
-/* ---------- Panel «Anzeigeoptionen» ---------- */
+/* ------- Panel «Anzeigeoptionen» ------- */
 .sheet {
     position: fixed;
     left: var(--frame);
@@ -511,7 +545,8 @@ body::after {
 }
 
 
-/* ---------- Timer oben in der Mitte ---------- */
+/* ------- Timer und Hinweis während der Aufzeichnung ------- */
+/* Timer oben in der Mitte */
 .timer {
     position: absolute;
     top: 12px;
@@ -531,6 +566,8 @@ body::after {
 .timer.hidden {
     display: none;
 }
+
+/* Hinweis «Bitte App & Bildschirm anlassen» unter dem Timer */
 .track-hint {
     position: absolute;
     top: 60px; /* direkt unter dem Timer */
@@ -558,7 +595,8 @@ body::after {
     visibility: hidden;
 }
 
-/* ---------- Leiste «Weg starten / Weg beenden» ---------- */
+
+/* ------- Leiste «Weg starten / Weg beenden» ------- */
 /* Liegt direkt über dem Panel; das Panel überlappt sie unten ein Stück,
    damit hinter den runden Ecken die Leistenfarbe sichtbar ist (wie im Entwurf). */
 .track-bar {
@@ -621,7 +659,7 @@ body::after {
 }
 
 
-/* ---------- Kurze Hinweise (Toast) über der Leiste ---------- */
+/* ------- Kurze Hinweise (Toast) über der Leiste ------- */
 .toast {
     position: absolute;
     left: 50%;
@@ -649,7 +687,7 @@ body::after {
 }
 
 
-/* ---------- Eigenes Dialogfenster ---------- */
+/* ------- Dialogfenster ------- */
 .dialog-modal {
     z-index: 2100; /* auch über dem Fenster «Meldung erfassen» */
 }
@@ -706,7 +744,7 @@ body::after {
 }
 
 
-/* ---------- Start-Bildschirm (Angaben + Datenschutz) ---------- */
+/* ------- Start-Bildschirm (Angaben + Datenschutz) ------- */
 .onboarding-modal {
     z-index: 2050; /* über allem, ausser den Dialogfenstern (2100) */
 }
@@ -735,7 +773,7 @@ body::after {
     cursor: pointer;
 }
 
-/* Link-Knopf im Panel «Anzeigeoptionen» */
+/* Link-Knopf «Meine Angaben ändern» im Panel «Anzeigeoptionen» */
 .link-btn {
     align-self: flex-start;
     margin-top: 18px;
@@ -748,7 +786,9 @@ body::after {
     text-decoration: underline;
     cursor: pointer;
 }
-/* ---------- Username Anzeige (mit Personen-Icon) ---------- */
+
+
+/* ------- Username-Anzeige oben links (mit Personen-Icon) ------- */
 .top-username {
     position: absolute;
     top: calc(var(--frame) + 12px);
@@ -765,11 +805,13 @@ body::after {
     align-items: center;
     gap: 8px;
 }
+
 .top-username.hidden {
     display: none;
 }
 
-/* ---------- NEU: Info-Knopf (Anzeigeoptionen) ---------- */
+
+/* ------- Info-Knopf (Panel «Anzeigeoptionen») ------- */
 .info-btn {
     display: flex;
     align-items: center;
@@ -800,7 +842,8 @@ body::after {
     font-weight: 700;
 }
 
-/* ---------- NEU: Mülleimer-Knopf & Layout in der Track-Bar ---------- */
+
+/* ------- Mülleimer-Knopf und Knopf-Gruppe in der Leiste ------- */
 .track-bar-actions {
     display: flex;
     align-items: center;
@@ -831,7 +874,8 @@ body::after {
     display: none;
 }
 
-/* ---------- NEU: Leere Flaggen (rot umrandet, weiss gefüllt) ---------- */
+
+/* ------- Leere Fahnen: Meldung noch nicht ausgefüllt (rot umrandet, weiss gefüllt) ------- */
 .report-flag-empty {
     background: none;
     border: none;
@@ -839,9 +883,10 @@ body::after {
     font-size: 22px;
     filter: drop-shadow(0 1px 2px rgba(255, 255, 255, 0.9));
 }
-/* Optionaler weisser Background für Font-Awesome Regular Flags */
+
+/* Weisser Hintergrund für die Font-Awesome-Fahne (fa-regular) */
 .report-flag-empty i {
     background: #fff;
     -webkit-background-clip: text;
     border-radius: 4px;
-}
+}

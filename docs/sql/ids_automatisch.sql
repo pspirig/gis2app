@@ -1,5 +1,5 @@
 -- =====================================================================
--- IDs automatisch von der Datenbank vergeben lassen (Punkt 10)
+-- ids_automatisch.sql – IDs automatisch von der Datenbank vergeben lassen
 -- Ausführen in pgAdmin → Query Tool, Schritt für Schritt.
 -- Ändert NUR die ID-Spalten. Tabellen, Daten und GeoServer-Layer bleiben.
 -- =====================================================================
