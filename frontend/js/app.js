@@ -764,11 +764,13 @@ function openRouteModal(trackId, bounds) {
     if (routeLayer) routeMap.removeLayer(routeLayer);
     let ws = WFS_CONFIG.workspace, layers = WFS_CONFIG.layers, styles = WMS_CONFIG.styles;
     let filter = "track_id=" + parseInt(trackId, 10);
+    // actual_track: track_id is the primary key → the GeoServer only knows it as feature ID («actual_track.39»)
+    let fidFilter = "IN ('" + layers.track + "." + parseInt(trackId, 10) + "')";
     routeLayer = L.tileLayer.wms(WMS_CONFIG.url, {
         // Order = drawing order: shortest path at the bottom, recorded track on top
         layers: [layers.shortestPath, layers.matchedTrack, layers.track].map(name => ws + ":" + name).join(","),
         styles: [styles.shortest, styles.matched, styles.actual].join(","),
-        CQL_FILTER: [filter, filter, filter].join(";"),
+        CQL_FILTER: [filter, filter, fidFilter].join(";"),
         format: "image/png",
         transparent: true,
         version: "1.1.1",
